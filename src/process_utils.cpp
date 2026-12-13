@@ -27,6 +27,10 @@ long long now_ms() {
 // 必须走 poll 而不是裸 read:子进程要是一直把 stdout 攥着不放(卡在网络上、等锁),
 // 裸 read 永远不返回,而 run_capture 是在主线程上调的 —— 那就直接冻屏了。
 bool read_until_eof(int fd, int timeout_ms, std::string &out) {
+    // 单次捕获的内存上限。正常子命令(ip / wpa_cli / curl 的短响应)远小于这个数;
+    // 留 1 MiB 兜住服务器异常返回巨量正文。超限后仍继续读空排,别把子进程写端
+    // 堵死(那会反过来卡住 waitpid),只是不再往 out 里追加。
+    constexpr size_t kMaxCaptureBytes = 1u << 20;
     const long long deadline = now_ms() + timeout_ms;
     char buf[1024];
     for(;;) {
@@ -43,7 +47,10 @@ bool read_until_eof(int fd, int timeout_ms, std::string &out) {
         }
         const ssize_t n = read(fd, buf, sizeof(buf));
         if(n > 0) {
-            out.append(buf, (size_t)n);
+            if(out.size() < kMaxCaptureBytes) {
+                const size_t room = kMaxCaptureBytes - out.size();
+                out.append(buf, (size_t)n < room ? (size_t)n : room);
+            }
             continue;
         }
         if(n == 0) return true;
