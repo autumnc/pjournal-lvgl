@@ -431,6 +431,14 @@ static int test_term_sixel() {
     if(fg.argb[0] != 0xff112233u) return fail("sixel fg color mismatch");
     if(!term::sixel_decode(c0.data(), c0.size(), 1024, 0, fg)) return fail("sixel fg fallback failed");
     if(fg.argb[0] != 0xff000000u) return fail("sixel fg fallback mismatch");
+
+    // 行数封顶:只在左缘画一列、用 '-' 一路往下拉的流,不能把 rows 撑成
+    // max_pixels 个空 vector;超过内部行上限应当按解码失败处理。
+    std::string tall(2731, '-');
+    tall += '~';
+    term::SixelBitmap tallbmp;
+    if(term::sixel_decode(tall.data(), tall.size(), 4u * 1024u * 1024u, 0, tallbmp))
+        return fail("sixel tall stream not rejected");
     return 0;
 }
 

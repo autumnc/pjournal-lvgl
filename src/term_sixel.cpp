@@ -94,11 +94,19 @@ bool sixel_decode(const char *data, size_t len, size_t max_pixels, uint32_t fg_r
     size_t max_x = 0;
     bool oom = false;
 
-    // 每行像素一个 vector,按需向右长。带上限守一把:畸形/恶意流别把内存撑爆。
+    // 每行像素一个 vector,按需向右长。像素总量由 max_pixels 兜住,但每个空
+    // vector 自身还有 12~24 字节(32 位目标 12 字节):一条只在左缘点一列、
+    // 却用 '-' 一路往下的流能让 rows 长到 max_pixels 个空 vector(4M 个几十 MB),
+    // 设备 RSS 才十几 MB,直接 OOM。行数单独封顶;正常终端图再高也用不到这么多
+    // 像素行,超出按解码失败处理。
+    constexpr size_t kMaxSixelRows = 16384;
     std::vector<std::vector<uint32_t>> rows;
     auto put = [&](int px, int py, uint32_t argb) {
         if(px < 0 || py < 0) return;
-        if((size_t)px >= max_pixels || (size_t)py >= max_pixels) { oom = true; return; }
+        if((size_t)px >= max_pixels || (size_t)py >= max_pixels || (size_t)py >= kMaxSixelRows) {
+            oom = true;
+            return;
+        }
         const size_t cols = max_x > (size_t)px + 1 ? max_x : (size_t)px + 1;
         if((size_t)(py + 1) * cols > max_pixels) { oom = true; return; }
         if((size_t)py >= rows.size()) rows.resize((size_t)py + 1);
