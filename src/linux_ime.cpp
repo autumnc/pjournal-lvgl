@@ -4,6 +4,10 @@
 #include "fcitx5_ime.h"
 #include "settings.h"
 
+#ifdef PJOURNAL_HAS_RIME
+#include "rime_ime.h"
+#endif
+
 #include <atomic>
 #include <chrono>
 
@@ -39,8 +43,20 @@ static bool use_yong() {
 static bool use_yong() { return false; }
 #endif
 
+#ifdef PJOURNAL_HAS_RIME
+static bool use_rime() {
+    return g_settings.input_mode() == "rime";
+}
+#else
+// 没编 rime 直连后端:选了也退化成内置输入法
+static bool use_rime() { return false; }
+#endif
+
 bool LinuxIme::begin() {
     if(use_fcitx5()) return fcitx5_ime().begin();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().begin();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().begin();
 #endif
@@ -50,6 +66,9 @@ bool LinuxIme::begin() {
 
 bool LinuxIme::active() const {
     if(use_fcitx5()) return fcitx5_ime().active();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().active();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().active();
 #endif
@@ -58,6 +77,9 @@ bool LinuxIme::active() const {
 
 bool LinuxIme::composing() const {
     if(use_fcitx5()) return fcitx5_ime().composing();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().composing();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().composing();
 #endif
@@ -69,6 +91,12 @@ void LinuxIme::toggle() {
         fcitx5_ime().toggle();
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().toggle();
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().toggle();
@@ -83,6 +111,12 @@ void LinuxIme::set_active(bool on) {
         fcitx5_ime().set_active(on);
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().set_active(on);
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().set_active(on);
@@ -96,6 +130,9 @@ bool LinuxIme::handle_key(int key, std::string &out) {
     if(key == '\r') key = '\n';
     g_last_ime_key_us.store(monotonic_us());
     if(use_fcitx5()) return fcitx5_ime().handle_key(key, out);
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().handle_key(key, out);
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().handle_key(key, out);
 #endif
@@ -104,6 +141,9 @@ bool LinuxIme::handle_key(int key, std::string &out) {
 
 bool LinuxIme::switch_schema() {
     if(use_fcitx5()) return fcitx5_ime().switch_schema();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().switch_schema();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().switch_schema();
 #endif
@@ -112,6 +152,9 @@ bool LinuxIme::switch_schema() {
 
 std::string LinuxIme::composition() const {
     if(use_fcitx5()) return fcitx5_ime().composition();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().composition();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().composition();
 #endif
@@ -120,6 +163,9 @@ std::string LinuxIme::composition() const {
 
 const std::vector<std::string> &LinuxIme::candidates() const {
     if(use_fcitx5()) return fcitx5_ime().candidates();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().candidates();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().candidates();
 #endif
@@ -128,6 +174,9 @@ const std::vector<std::string> &LinuxIme::candidates() const {
 
 std::string LinuxIme::schema_name() const {
     if(use_fcitx5()) return fcitx5_ime().schema_name();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().schema_name();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().schema_name();
 #endif
@@ -136,6 +185,9 @@ std::string LinuxIme::schema_name() const {
 
 int LinuxIme::current_page() const {
     if(use_fcitx5()) return fcitx5_ime().current_page();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().current_page();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().current_page();
 #endif
@@ -144,6 +196,9 @@ int LinuxIme::current_page() const {
 
 int LinuxIme::total_pages() const {
     if(use_fcitx5()) return fcitx5_ime().total_pages();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().total_pages();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().total_pages();
 #endif
@@ -152,6 +207,9 @@ int LinuxIme::total_pages() const {
 
 int LinuxIme::total_candidates() const {
     if(use_fcitx5()) return fcitx5_ime().total_candidates();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().total_candidates();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().total_candidates();
 #endif
@@ -160,6 +218,9 @@ int LinuxIme::total_candidates() const {
 
 int LinuxIme::page_size() const {
     if(use_fcitx5()) return fcitx5_ime().page_size();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().page_size();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().page_size();
 #endif
@@ -171,6 +232,12 @@ void LinuxIme::set_page_size(int n) {
         fcitx5_ime().set_page_size(n);
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().set_page_size(n);
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().set_page_size(n);
@@ -182,6 +249,9 @@ void LinuxIme::set_page_size(int n) {
 
 int LinuxIme::highlight_index() const {
     if(use_fcitx5()) return fcitx5_ime().highlight_index();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().highlight_index();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().highlight_index();
 #endif
@@ -190,6 +260,9 @@ int LinuxIme::highlight_index() const {
 
 bool LinuxIme::fullwidth() const {
     if(use_fcitx5()) return fcitx5_ime().fullwidth();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().fullwidth();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().fullwidth();
 #endif
@@ -198,6 +271,9 @@ bool LinuxIme::fullwidth() const {
 
 bool LinuxIme::trad() const {
     if(use_fcitx5()) return fcitx5_ime().trad();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().trad();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().trad();
 #endif
@@ -206,6 +282,9 @@ bool LinuxIme::trad() const {
 
 bool LinuxIme::english() const {
     if(use_fcitx5()) return fcitx5_ime().english();
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) return rime_ime().english();
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) return yong_ime().english();
 #endif
@@ -217,6 +296,12 @@ void LinuxIme::toggle_fullwidth() {
         fcitx5_ime().toggle_fullwidth();
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().toggle_fullwidth();
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().toggle_fullwidth();
@@ -231,6 +316,12 @@ void LinuxIme::toggle_trad() {
         fcitx5_ime().toggle_trad();
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().toggle_trad();
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().toggle_trad();
@@ -245,6 +336,12 @@ void LinuxIme::toggle_english() {
         fcitx5_ime().toggle_english();
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().toggle_english();
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().toggle_english();
@@ -259,6 +356,12 @@ void LinuxIme::set_display_width(int px) {
         fcitx5_ime().set_display_width(px);
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().set_display_width(px);
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().set_display_width(px);
@@ -273,6 +376,12 @@ void LinuxIme::set_width_fn(WidthFn fn) {
         fcitx5_ime().set_width_fn(fn);
         return;
     }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().set_width_fn(fn);
+        return;
+    }
+#endif
 #ifdef PJOURNAL_HAS_YONG
     if(use_yong()) {
         yong_ime().set_width_fn(fn);
@@ -283,67 +392,91 @@ void LinuxIme::set_width_fn(WidthFn fn) {
 }
 
 std::string LinuxIme::mode_label() const {
-    if(use_fcitx5() || use_yong()) return std::string();
+    if(use_fcitx5() || use_yong() || use_rime()) return std::string();
     return IME::getInstance().modeLabel();
 }
 
 bool LinuxIme::delete_mode() const {
-    if(use_fcitx5() || use_yong()) return false;
+    if(use_fcitx5() || use_yong() || use_rime()) return false;
     return IME::getInstance().isDeleteMode();
 }
 
 bool LinuxIme::predicting() const {
-    if(use_fcitx5() || use_yong()) return false;
+    if(use_fcitx5() || use_yong() || use_rime()) return false;
     return IME::getInstance().predicting();
 }
 
 bool LinuxIme::letter_select_armed() const {
-    if(use_fcitx5() || use_yong()) return false;
+    if(use_fcitx5() || use_yong() || use_rime()) return false;
     return IME::getInstance().letterSelectArmed();
 }
 
 std::string LinuxIme::letter_sel_keys() const {
-    if(use_fcitx5() || use_yong()) return std::string();
-    return IME::letterSelKeys();
+    if(use_fcitx5() || use_yong() || use_rime()) return std::string();
+    return IME::getInstance().letterSelKeys();
 }
 
 bool LinuxIme::letter_sel_tap_available() const {
-    if(use_fcitx5() || use_yong()) return false;
+    if(use_fcitx5() || use_yong() || use_rime()) return false;
     return IME::getInstance().letterSelTapAvailable();
 }
 
 void LinuxIme::cancel_composition() {
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().cancel_composition();
+        return;
+    }
+#endif
     if(use_fcitx5() || use_yong()) return;
     IME::getInstance().cancelComposition();
 }
 
 std::string LinuxIme::take_status_message() {
-    if(use_fcitx5() || use_yong()) return std::string();
+    if(use_fcitx5() || use_yong() || use_rime()) return std::string();
     return IME::getInstance().takeStatusMessage();
 }
 
 void LinuxIme::set_document_context(const std::string &text) {
-    if(use_fcitx5() || use_yong()) return;
+    if(use_fcitx5() || use_yong() || use_rime()) return;
     IME::getInstance().setDocumentContext(text);
 }
 
 void LinuxIme::handle_host_backspace() {
-    if(use_fcitx5() || use_yong()) return;
+    if(use_fcitx5() || use_yong() || use_rime()) return;
     IME::getInstance().handleHostBackspace();
 }
 
 void LinuxIme::toggle_delete_mode() {
-    if(use_fcitx5() || use_yong()) return;
+    if(use_fcitx5() || use_yong() || use_rime()) return;
     IME::getInstance().toggleDeleteMode();
 }
 
 void LinuxIme::reload_settings() {
-    if(use_fcitx5() || use_yong()) return;
+    // startup 的 begin() 只初始化了当时选中的后端。设置里改 input_mode 后这里
+    // 补一次对应后端的 begin(),A/B 来回切就不用重启 app。
+    if(use_fcitx5()) {
+        fcitx5_ime().begin();
+        return;
+    }
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().begin();
+        return;
+    }
+#endif
+#ifdef PJOURNAL_HAS_YONG
+    if(use_yong()) {
+        yong_ime().begin();
+        return;
+    }
+#endif
+    IME::getInstance().begin();
     IME::getInstance().reloadSettings();
 }
 
 void LinuxIme::flush_user_dict_idle() {
-    if(use_fcitx5() || use_yong()) return;
+    if(use_fcitx5() || use_yong() || use_rime()) return;
     const int64_t last = g_last_ime_key_us.load();
     if(last == 0) return;
     const int64_t now = monotonic_us();
@@ -356,6 +489,12 @@ void LinuxIme::flush_user_dict_idle() {
 }
 
 void LinuxIme::flush_user_dict_now() {
+#ifdef PJOURNAL_HAS_RIME
+    if(use_rime()) {
+        rime_ime().flush_user_dict();
+        return;
+    }
+#endif
     if(use_fcitx5() || use_yong()) return;
     // 先等异步写盘队列排空(超时 10s), 再结束写盘线程 —— 线程留着不走的话,
     // 进程退出时静态条件变量析构会一直等它, exit 卡死。

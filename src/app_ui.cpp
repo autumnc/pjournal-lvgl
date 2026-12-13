@@ -4586,8 +4586,10 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
     if(k == "app_mode") return {{"journal", "个人日记"}, {"quick", "快捷编辑"}, {"file", "文件编辑"}};
     if(k == "home_view") return {{"week", "周视图"}, {"month", "月视图"}};
     if(k == "input_mode") {
-        std::vector<std::pair<std::string, std::string>> v = {{"builtin", "内置"},
-                                                              {"fcitx5_rime", "fcitx5+rime"}};
+        std::vector<std::pair<std::string, std::string>> v = {{"builtin", "内置"}};
+#ifdef PJOURNAL_HAS_RIME
+        v.push_back({"rime", "rime+雾凇"});
+#endif
 #ifdef PJOURNAL_HAS_YONG
         v.push_back({"yong", "yong"});
 #endif
@@ -4755,7 +4757,9 @@ static const WifiStatus &settings_wifi_status() {
 
 static std::vector<SetItem> settings_items() {
     std::string im = g_settings.input_mode();
-    std::string input = im == "fcitx5_rime" ? "fcitx5+rime" : im == "yong" ? "yong" : "内置";
+    std::string input = im == "rime" ? "rime+雾凇"
+                        : im == "yong" ? "yong"
+                                       : "内置";
     std::string appModeLabel = "个人日记";
     if(g_settings.app_mode() == "quick") appModeLabel = "快捷编辑";
     else if(g_settings.app_mode() == "file") appModeLabel = "文件编辑";

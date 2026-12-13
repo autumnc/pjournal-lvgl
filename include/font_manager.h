@@ -37,6 +37,7 @@ private:
     std::vector<std::string> pick_fallbacks(const std::string &primary) const;
     std::vector<std::string> pick_wide(const std::string &primary) const;
     std::string pick_symbol(const std::string &primary) const;
+    std::string pick_emoji(const std::string &primary, bool want_color, const std::string &exclude) const;
     std::vector<FontInfo> fonts_;
     std::map<std::tuple<std::string, int, int>, lv_font_t *> loaded_;
     lv_font_t *current_ = nullptr;

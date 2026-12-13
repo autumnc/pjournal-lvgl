@@ -140,6 +140,50 @@ std::vector<std::string> FontManager::pick_wide(const std::string &primary) cons
     return picked;
 }
 
+// 雾凇的 emoji(opencc emoji.txt,候选里跟在词后面)全在 U+1F000 以上或 2600 区,
+// 主字体和生僻字平面都不含;不单独挂一档就是豆腐。彩色字形经 lvgl freetype 补丁
+// 转成 ARGB8888 绘制。设备上彩色档是 CBDT 的 NotoColorEmoji:只有固定 strike,
+// 驱动里选 strike 后再盒式缩小到字号。COLRv1 不能要——FreeType 的 FT_LOAD_COLOR
+// 不负责渲染 v1 的渐变画笔。
+static const uint32_t kEmojiProbe[] = {
+    0x1F600, 0x1F44D, 0x1F389, 0x2764, 0x1F60A,  // 😀 👍 🎉 ❤ 😊
+};
+
+static bool face_has_color(const std::string &path) {
+    FT_Library lib = nullptr;
+    if(FT_Init_FreeType(&lib) != 0) return false;
+    FT_Face face = nullptr;
+    bool color = false;
+    if(FT_New_Face(lib, path.c_str(), 0, &face) == 0) {
+        color = FT_HAS_COLOR(face) != 0;
+        FT_Done_Face(face);
+    }
+    FT_Done_FreeType(lib);
+    return color;
+}
+
+// 彩色(COLR)字体优先进链;单色字体留一档兜住彩色字体缺的新字符。
+std::string FontManager::pick_emoji(const std::string &primary, bool want_color,
+                                    const std::string &exclude) const {
+    std::string best;
+    int best_hits = 0;
+    long best_size = 0;
+    for(const auto &f : fonts_) {
+        if(f.path == primary || f.path == exclude) continue;
+        if(face_has_color(f.path) != want_color) continue;
+        int hits = face_cover_count(f.path, kEmojiProbe, sizeof kEmojiProbe / sizeof *kEmojiProbe);
+        if(hits < 3) continue;
+        struct stat st {};
+        long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+        if(best.empty() || hits > best_hits || (hits == best_hits && size < best_size)) {
+            best = f.path;
+            best_hits = hits;
+            best_size = size;
+        }
+    }
+    return best;
+}
+
 std::string FontManager::pick_symbol(const std::string &primary) const {
     static const char *k_icon_font_name = "NF-Propo.ttf";
     for(const auto &f : fonts_) {
@@ -164,8 +208,8 @@ std::string FontManager::pick_symbol(const std::string &primary) const {
     return best;
 }
 
-// 回退链按「先补生僻字、后补符号」排。每一级挑不到就少挂一跳,全挑不到返回
-// 空链,create() 就一个 fallback 也不挂(和没有回退一个样)。
+// 回退链按「先补生僻字、后补符号、再彩色 emoji、最后单色 emoji」排。每一级
+// 挑不到就少挂一跳,全挑不到返回空链,create() 就一个 fallback 也不挂。
 std::vector<std::string> FontManager::pick_fallbacks(const std::string &primary) const {
     std::vector<std::string> chain = pick_wide(primary);
     std::string sym = pick_symbol(primary);
@@ -173,6 +217,19 @@ std::vector<std::string> FontManager::pick_fallbacks(const std::string &primary)
         bool used = false;
         for(const auto &p : chain) used = used || p == sym;
         if(!used) chain.push_back(sym);
+    }
+    std::string emo = pick_emoji(primary, true, "");
+    if(!emo.empty()) {
+        bool used = false;
+        for(const auto &p : chain) used = used || p == emo;
+        if(!used) chain.push_back(emo);
+    }
+    // 单色兜底:彩色字体缺的码位(设备上彩色档 NotoColorEmoji 已覆盖雾凇全集)。
+    std::string emo_mono = pick_emoji(primary, false, "");
+    if(!emo_mono.empty()) {
+        bool used = false;
+        for(const auto &p : chain) used = used || p == emo_mono;
+        if(!used) chain.push_back(emo_mono);
     }
     return chain;
 }

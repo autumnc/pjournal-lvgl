@@ -11,19 +11,55 @@ option(PJOURNAL_STATIC "Build a static executable" ON)
 option(PJOURNAL_TARGET_ARM "Tune for target ARMv7 device" OFF)
 option(PJOURNAL_FCITX5 "Enable the fcitx5+rime input method backend" ON)
 option(PJOURNAL_YONG "Enable the yong input method backend" ON)
+option(PJOURNAL_RIME "Enable the direct librime input method backend" ON)
 # yong 的源码树直接引用本地一份,不做 submodule、不 vendor。引擎(mb/*.c + llib/*.c)
 # 静态链进主程序,不走 dlopen 设备上那个 libmb.so。
 set(PJOURNAL_YONG_DIR "/home/ywz/yong" CACHE PATH "yong source tree")
 # 设备上的 yong 数据目录(词库/表);x86 本机试的时候用同名环境变量顶掉。
 set(PJOURNAL_YONG_DATA "/root/yong" CACHE STRING "yong data dir on the target")
 
+# 目标 rootfs:交叉编译时 glib/gio 和 librime 的动态库都从这里取。
+if(CMAKE_CROSSCOMPILING)
+    set(PJOURNAL_SYSROOT "/home/ywz/void/rootfs" CACHE PATH
+        "Target rootfs providing dynamic libraries")
+    set(_PJOURNAL_RIME_INCLUDE_DEFAULT "/home/ywz/rime-build/librime-1.17.0/src")
+    set(_PJOURNAL_RIME_LIB_DEFAULT "${PJOURNAL_SYSROOT}/usr/lib/librime.so.1.17.0")
+else()
+    set(_PJOURNAL_RIME_INCLUDE_DEFAULT "/usr/include")
+    set(_PJOURNAL_RIME_LIB_DEFAULT "/usr/lib/librime.so")
+endif()
+set(PJOURNAL_RIME_INCLUDE_DIR "${_PJOURNAL_RIME_INCLUDE_DEFAULT}" CACHE PATH
+    "librime public headers (rime_api.h)")
+set(PJOURNAL_RIME_LIBRARY "${_PJOURNAL_RIME_LIB_DEFAULT}" CACHE FILEPATH
+    "librime shared library")
+if(PJOURNAL_RIME)
+    if(NOT EXISTS "${PJOURNAL_RIME_INCLUDE_DIR}/rime_api.h")
+        message(STATUS "rime 直连后端关闭(${PJOURNAL_RIME_INCLUDE_DIR}/rime_api.h 不存在)")
+        set(PJOURNAL_RIME OFF)
+    elseif(NOT EXISTS "${PJOURNAL_RIME_LIBRARY}")
+        message(STATUS "rime 直连后端关闭(${PJOURNAL_RIME_LIBRARY} 不存在)")
+        set(PJOURNAL_RIME OFF)
+    endif()
+endif()
+# 动态链接 librime 后,主程序和 glibc/libstdc++ 也变成运行时解析。主机自带交叉
+# 工具链的 glibc(2.43)比设备(2.41)新,直接链会生成设备跑不起来的二进制。
+# 要求交叉构建显式给 -DCMAKE_SYSROOT=<目标 rootfs>,否则宁可不启用 rime,
+# 让老的纯静态 build-arm 流程保持原样。
+if(CMAKE_CROSSCOMPILING AND PJOURNAL_RIME AND NOT CMAKE_SYSROOT)
+    message(STATUS "rime 直连后端关闭(交叉编译需 -DCMAKE_SYSROOT=${PJOURNAL_SYSROOT})")
+    set(PJOURNAL_RIME OFF)
+endif()
+# 设备上只有动态 librime,要链它就不能再 -static。
+if(PJOURNAL_RIME AND PJOURNAL_STATIC)
+    message(STATUS "rime 直连后端使用动态 librime:本次构建关闭 PJOURNAL_STATIC")
+    set(PJOURNAL_STATIC OFF)
+endif()
+
 # 交叉编译时 glib/gio 用目标 rootfs 里那套(包含 .a),不能用主机的 pkg-config。
 # rootfs 里的 usr/lib32 就是 usr/lib,所以 pc 文件里的 -L/usr/lib32 也指得对。
 if(PJOURNAL_FCITX5)
     find_package(PkgConfig REQUIRED)
     if(CMAKE_CROSSCOMPILING)
-        set(PJOURNAL_SYSROOT "/home/ywz/void/rootfs" CACHE PATH
-            "Target rootfs providing glib/gio for the fcitx5 backend")
         if(NOT EXISTS "${PJOURNAL_SYSROOT}/usr/lib/pkgconfig/gio-2.0.pc")
             message(FATAL_ERROR "PJOURNAL_SYSROOT=${PJOURNAL_SYSROOT} 里没有 gio-2.0.pc")
         endif()
@@ -72,7 +108,8 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 set(FT_DISABLE_ZLIB TRUE CACHE BOOL "" FORCE)
 set(FT_DISABLE_BZIP2 TRUE CACHE BOOL "" FORCE)
-set(FT_DISABLE_PNG TRUE CACHE BOOL "" FORCE)
+# CBDT/CBLC 彩色 emoji(NotoColorEmoji)的位图是 PNG 压缩的,关掉 PNG 就解不出来。
+set(FT_DISABLE_PNG FALSE CACHE BOOL "" FORCE)
 set(FT_DISABLE_HARFBUZZ TRUE CACHE BOOL "" FORCE)
 set(FT_DISABLE_BROTLI TRUE CACHE BOOL "" FORCE)
 add_subdirectory(third_party/freetype EXCLUDE_FROM_ALL)
@@ -177,6 +214,24 @@ add_executable(pjournal-lvgl
 
 target_include_directories(pjournal-lvgl PRIVATE include third_party/freetype/include port/esp32_main port/esp32_main/ime)
 target_link_libraries(pjournal-lvgl PRIVATE lvgl freetype m pthread)
+
+# 直连 librime:走设备上那份动态库(静态 .a 缺一堆依赖)。动态链接后主程序
+# 也不再能 -static,上面已经强制关掉 PJOURNAL_STATIC。
+if(PJOURNAL_RIME)
+    target_sources(pjournal-lvgl PRIVATE src/rime_ime.cpp)
+    target_compile_definitions(pjournal-lvgl PRIVATE PJOURNAL_HAS_RIME)
+    target_include_directories(pjournal-lvgl PRIVATE ${PJOURNAL_RIME_INCLUDE_DIR})
+    target_link_libraries(pjournal-lvgl PRIVATE ${PJOURNAL_RIME_LIBRARY})
+    if(CMAKE_CROSSCOMPILING)
+        # librime 自己还带 yaml-cpp/leveldb/marisa/opencc/glog 等依赖,链接器和
+        # 运行时都得从目标 rootfs 里找,别落到主机的同名库上。
+        target_link_directories(pjournal-lvgl PRIVATE
+            ${PJOURNAL_SYSROOT}/usr/lib ${PJOURNAL_SYSROOT}/lib)
+        target_link_options(pjournal-lvgl PRIVATE
+            "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/usr/lib"
+            "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/lib")
+    endif()
+endif()
 
 if(TARGET pjournal_yong)
     target_link_libraries(pjournal-lvgl PRIVATE pjournal_yong)
