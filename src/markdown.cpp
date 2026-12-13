@@ -5,6 +5,33 @@
 #include <cstdlib>
 #include <set>
 
+namespace {
+
+// md_build_line 每行都要清零这几个逐字节工作缓冲。长文滚动时会把它们反复
+// 分配/释放,这里按线程复用;容量超过阈值就换掉,避免一次性大段粘贴的
+// 超大缓冲长期驻留。
+constexpr size_t kMdScratchKeepCap = 64 * 1024;
+
+template <typename T>
+void reset_scratch(std::vector<T> &v, size_t n) {
+    if(v.capacity() > kMdScratchKeepCap && n <= kMdScratchKeepCap) std::vector<T>().swap(v);
+    v.assign(n, T{});
+}
+
+struct MdLineScratch {
+    std::vector<char> hid;
+    std::vector<char> pad;
+    std::vector<MdStyle> sty;
+    std::vector<MdRun> raw_runs;
+};
+
+MdLineScratch &md_line_scratch() {
+    thread_local MdLineScratch s;
+    return s;
+}
+
+}  // namespace
+
 size_t md_utf8_step(const std::string &s, size_t i) {
     if(i >= s.size()) return s.size();
     unsigned char c = (unsigned char)s[i];
@@ -109,7 +136,7 @@ void md_inline_runs(const std::string &body, int caret_rel,
             continue;
         }
 
-        // 链接 `[文字](url)`:方括号与整个 URL 换成同宽空白,文字反白+下划线
+        // 链接 `[文字](url)`:方括号与整个 URL 换成同宽空白,文字下划线
         if(body[i] == '[') {
             size_t p = body.find("](", i + 1);
             if(p != std::string::npos) {
@@ -121,7 +148,7 @@ void md_inline_runs(const std::string &body, int caret_rel,
                         padded_out.push_back({(int)p, end});
                         if(p > i + 1)
                             runs_out.push_back({(int)(i + 1), (int)p,
-                                                {false, false, false, true, true, false, false}});
+                                                {false, false, false, true, false, false, false}});
                     }
                     i = (size_t)end;
                     continue;
@@ -275,11 +302,16 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
     // caret_rel 是行内偏移,而 md_inline_runs 里的标记区间是相对正文起点(body_off)的:
     // 标题、列表、引用这些带前缀的行必须先换算,否则光标落点跟标记对不上,
     // 该平文显示的时候渲染了、该渲染的时候又平文显示。
-    std::vector<MdRun> raw_runs;
+    MdLineScratch &scratch = md_line_scratch();
+    std::vector<MdRun> &raw_runs = scratch.raw_runs;
+    raw_runs.clear();
     md_inline_runs(body, caret_rel - l.body_off, l.hidden, l.padded, raw_runs);
 
     // 重叠的样式区间(如 ***粗斜***)按位取并集,再逐字节压成不重叠的显示片段。
-    std::vector<char> hid(body.size(), 0), pad(body.size(), 0);
+    reset_scratch(scratch.hid, body.size());
+    reset_scratch(scratch.pad, body.size());
+    std::vector<char> &hid = scratch.hid;
+    std::vector<char> &pad = scratch.pad;
     for(const auto &hs : l.hidden) {
         for(int k = hs.first; k < hs.second && k < (int)body.size(); ++k)
             if(k >= 0) hid[(size_t)k] = 1;
@@ -288,7 +320,8 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
         for(int k = ps.first; k < ps.second && k < (int)body.size(); ++k)
             if(k >= 0) pad[(size_t)k] = 1;
     }
-    std::vector<MdStyle> sty(body.size());
+    reset_scratch(scratch.sty, body.size());
+    std::vector<MdStyle> &sty = scratch.sty;
     for(const MdRun &r : raw_runs) {
         for(int k = r.lo; k < r.hi && k < (int)body.size(); ++k) {
             if(k < 0) continue;
@@ -328,6 +361,12 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
     // 标题整行(含前缀图标)用粗体,和 ESP32 的 base.bold 一致。
     if(l.heading)
         l.runs.assign(1, {0, (int)l.text.size(), {true, false, false}});
+    // 超长行(一次性大段粘贴)用完就把缓冲还掉,别按行宽长期占内存。
+    if(body.size() > kMdScratchKeepCap) {
+        std::vector<char>().swap(scratch.hid);
+        std::vector<char>().swap(scratch.pad);
+        std::vector<MdStyle>().swap(scratch.sty);
+    }
     return l;
 }
 
