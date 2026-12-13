@@ -11009,10 +11009,90 @@ struct ClipMenuState {
 };
 static ClipMenuState g_clip_menu;
 
+// 网络剪贴板要连 WiFi + 拉 IP,原来全在 UI 线程上跑,断网时最多卡 ~3 秒。
+// 挪到后台线程,UI 只负责轮询结果(见 clip_web_poll)。全局单飞:同一时刻只跑
+// 一个连接任务,重复按 w 复用在途任务,按 Esc 则标记丢弃等它跑完回收。
+struct ClipWebJob {
+    bool running = false;
+    bool done = false;
+    bool consumed = true;
+    bool want_discard = false;  // UI 已放弃(返回列表/关菜单),结果到了直接回收
+    bool ok = false;
+    bool wifi_owned = false;    // 这次任务连上的 WiFi(结束时归还需断开)
+    std::string ip;
+    std::string msg;
+};
+static ClipWebJob g_clip_web_job;
+static std::mutex g_clip_web_mutex;
+
+static void clip_web_connect_worker() {
+    std::string failure;
+    std::string ip;
+    bool owned = false;
+
+    WifiStatus st = g_wifi.status();
+    if(!st.connected) {
+        std::vector<WifiSavedNetwork> saved = g_wifi.list_networks();
+        if(saved.empty()) {
+            failure = "没有已保存的 WiFi,请先在设置里连接";
+        } else {
+            std::string msg;
+            if(!g_wifi.select_network(saved.front().id, msg)) {
+                failure = msg.empty() ? "WiFi 连接失败" : ("连接失败: " + msg);
+            } else {
+                owned = true;
+                for(int i = 0; i < 20; ++i) {
+                    st = g_wifi.status();
+                    if(st.connected) break;
+                    usleep(150000);
+                }
+            }
+        }
+    }
+    if(failure.empty()) {
+        if(!st.connected || st.ip.empty()) {
+            failure = "获取 IP 失败";
+        } else if(!clip_web_start(80)) {
+            failure = "服务启动失败(端口被占用?)";
+        } else {
+            ip = st.ip;
+        }
+    }
+    // 失败就不要留下这次任务连上的那根线。
+    if(!failure.empty() && owned) {
+        std::string msg;
+        g_wifi.disconnect(msg);
+        owned = false;
+    }
+
+    std::lock_guard<std::mutex> lk(g_clip_web_mutex);
+    g_clip_web_job.running = false;
+    g_clip_web_job.done = true;
+    g_clip_web_job.consumed = false;
+    g_clip_web_job.ok = failure.empty();
+    g_clip_web_job.wifi_owned = owned;
+    g_clip_web_job.ip = ip;
+    g_clip_web_job.msg = failure;
+}
+
 // 停 HTTP 服务,并只在「WiFi 是本菜单连的」时断开,别踢掉用户原来的连接。
 static void clip_web_stop_resources() {
+    // 在途任务:标记丢弃,后台跑完后由 clip_web_poll 回收(它可能连了网/起了服务)。
+    // 已完成未消费的结果:现在直接回收。
+    ClipWebJob stale;
+    bool take_stale = false;
+    {
+        std::lock_guard<std::mutex> lk(g_clip_web_mutex);
+        if(g_clip_web_job.running) {
+            g_clip_web_job.want_discard = true;
+        } else if(g_clip_web_job.done && !g_clip_web_job.consumed) {
+            stale = g_clip_web_job;
+            g_clip_web_job = ClipWebJob{};
+            take_stale = true;
+        }
+    }
     if(clip_web_active()) clip_web_stop();
-    if(g_clip_menu.wifi_owned) {
+    if((take_stale && stale.wifi_owned) || g_clip_menu.wifi_owned) {
         std::string msg;
         g_wifi.disconnect(msg);
         g_clip_menu.wifi_owned = false;
@@ -11116,56 +11196,88 @@ static void clip_menu_close() {
     if(g_screen == Screen::Editor && g_editor) update_ime_bar();
 }
 
+// 后台连接任务的结果回主线程:成功就贴地址,失败就贴提示;若期间菜单已关
+// (want_discard)或已不在网络页,则把任务可能连上的 WiFi / 起来的服务回收掉。
+static void clip_web_poll() {
+    ClipWebJob job;
+    bool apply = false;
+    bool reclaim = false;
+    {
+        std::lock_guard<std::mutex> lk(g_clip_web_mutex);
+        if(!g_clip_web_job.done || g_clip_web_job.consumed) return;
+        job = g_clip_web_job;
+        g_clip_web_job = ClipWebJob{};
+        if(job.want_discard || !g_clip_menu.active || !g_clip_menu.web) reclaim = true;
+        else apply = true;
+    }
+    if(reclaim) {
+        if(job.ok && clip_web_active()) clip_web_stop();
+        if(job.wifi_owned) {
+            std::string msg;
+            g_wifi.disconnect(msg);
+        }
+        return;
+    }
+    if(apply) {
+        g_clip_menu.wifi_owned = job.wifi_owned;
+        if(job.ok) {
+            g_clip_menu.web_url = "http://" + job.ip + "/";
+            g_clip_menu.web_msg.clear();
+        } else {
+            g_clip_menu.web_msg = job.msg.empty() ? "WiFi 连接失败" : job.msg;
+        }
+        draw_clip_menu();
+    }
+}
+
 static void clip_enter_web() {
     g_clip_menu.web = true;
     g_clip_menu.web_url.clear();
     g_clip_menu.web_msg = "正在连接 WiFi...";
     draw_clip_menu();
 
-    WifiStatus st = g_wifi.status();
-    if(!st.connected) {
-        std::vector<WifiSavedNetwork> saved = g_wifi.list_networks();
-        if(saved.empty()) {
-            g_clip_menu.web_msg = "没有已保存的 WiFi,请先在设置里连接";
-            draw_clip_menu();
-            return;
-        }
-        std::string msg;
-        if(!g_wifi.select_network(saved.front().id, msg)) {
-            g_clip_menu.web_msg = msg.empty() ? "WiFi 连接失败" : ("连接失败: " + msg);
-            draw_clip_menu();
-            return;
-        }
-        g_clip_menu.wifi_owned = true;
-        for(int i = 0; i < 20; ++i) {
-            st = g_wifi.status();
-            if(st.connected) break;
-            usleep(150000);
+    ClipWebJob stale;
+    bool reclaim_stale = false;
+    bool spawn = false;
+    bool need_draw = false;
+    {
+        std::lock_guard<std::mutex> lk(g_clip_web_mutex);
+        if(g_clip_web_job.running) {
+            // 复用在途任务:之前按过 Esc 的丢弃意图作废,重新接管结果。
+            g_clip_web_job.want_discard = false;
+        } else if(g_clip_web_job.done && !g_clip_web_job.consumed &&
+                  !g_clip_web_job.want_discard) {
+            // 有效结果还没贴上去,留给下一次 clip_web_poll。
+        } else {
+            // 空闲,或上一个结果已被要求丢弃(可能连了网/起了服务):先回收再重连。
+            if(g_clip_web_job.done && !g_clip_web_job.consumed) {
+                stale = g_clip_web_job;
+                reclaim_stale = true;
+            }
+            g_clip_web_job = ClipWebJob{};
+            g_clip_web_job.running = true;
+            g_clip_web_job.consumed = false;
+            spawn = true;
         }
     }
-    if(!st.connected || st.ip.empty()) {
-        if(g_clip_menu.wifi_owned) {
+    if(reclaim_stale) {
+        if(stale.ok && clip_web_active()) clip_web_stop();
+        if(stale.wifi_owned) {
             std::string msg;
             g_wifi.disconnect(msg);
-            g_clip_menu.wifi_owned = false;
         }
-        g_clip_menu.web_msg = "获取 IP 失败";
-        draw_clip_menu();
-        return;
     }
-    if(!clip_web_start(80)) {
-        if(g_clip_menu.wifi_owned) {
-            std::string msg;
-            g_wifi.disconnect(msg);
-            g_clip_menu.wifi_owned = false;
+    if(spawn) {
+        try {
+            std::thread(clip_web_connect_worker).detach();
+        } catch(...) {
+            std::lock_guard<std::mutex> lk(g_clip_web_mutex);
+            g_clip_web_job = ClipWebJob{};
+            g_clip_menu.web_msg = "无法启动连接任务";
+            need_draw = true;
         }
-        g_clip_menu.web_msg = "服务启动失败(端口被占用?)";
-        draw_clip_menu();
-        return;
     }
-    g_clip_menu.web_url = "http://" + st.ip + "/";
-    g_clip_menu.web_msg.clear();
-    draw_clip_menu();
+    if(need_draw) draw_clip_menu();
 }
 
 static void clip_menu_open() {
@@ -11893,6 +12005,8 @@ int app_ui_poll_interval_ms() {
 }
 
 void app_ui_tick() {
+    // 网络剪贴板的 WiFi 连接在后台线程跑;结果在这里回主线程(菜单开着时也要跑)。
+    clip_web_poll();
     // 浮层菜单开着时,底层界面(尤其 flomo/terminal)不能继续 tick —— 它们可能重建
     // root,把盖在上面的菜单层一起删掉。菜单自己按按键事件重绘,不需要帧定时。
     if(g_clip_menu.active || g_sc_active) return;
