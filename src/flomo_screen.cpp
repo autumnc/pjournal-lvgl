@@ -287,7 +287,7 @@ static std::string battery_percent_label() {
     const char *sign = status == "Charging" ? "\xef\x9c\x81" : "\xef\x9c\x80";
     cache = (pct < 0 ? std::string(k_bat_level[0]) : std::string(k_bat_level[level])) + sign +
             (pct < 0 ? "--" : std::to_string(pct)) + "%";
-    next_ms = now + 30000;
+    next_ms = now + 5000;
     return cache;
 }
 

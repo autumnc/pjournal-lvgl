@@ -936,7 +936,7 @@ static const char *k_bat_level[10] = {
 };
 
 static std::string battery_percent_label() {
-    // 逐键刷新状态栏时会反复调用,电池读得慢又变得少,这里缓存 30 秒
+    // 逐键刷新状态栏时会反复调用,读的是几个小文件,缓存 5 秒和状态栏刷新同步
     static std::string cache;
     static uint32_t next_ms = 0;
     uint32_t now = lv_tick_get();
@@ -967,7 +967,7 @@ static std::string battery_percent_label() {
     const char *sign = status == "Charging" ? "\xef\x9c\x81" : "\xef\x9c\x80";
     cache = (pct < 0 ? std::string(k_bat_level[0]) : std::string(k_bat_level[level])) + sign +
             (pct < 0 ? "--" : std::to_string(pct)) + "%";
-    next_ms = now + 30000;
+    next_ms = now + 5000;
     return cache;
 }
 
@@ -11900,8 +11900,12 @@ void app_ui_tick() {
             return;
         }
         if(next_main_status_ms == 0 || (int32_t)(tick - next_main_status_ms) >= 0) {
-            set_status(main_status_text());
-            next_main_status_ms = tick + 30000;
+            // 和当前标签文本相同就不重绘,让 5 秒一次的刷新不产生多余的重排。
+            // 用标签实际文本比较,临时提示被状态栏覆盖后还能照常恢复。
+            std::string s = main_status_text();
+            const char *cur = lv_label_get_text(g_status);
+            if(!cur || s != cur) set_status(s);
+            next_main_status_ms = tick + 5000;
         }
     }
     if(g_screen != Screen::Editor || !g_editor) return;
