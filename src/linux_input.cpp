@@ -6,6 +6,7 @@
 #include <src/osal/lv_os.h>
 
 #include <atomic>
+#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
 #include <fcntl.h>
@@ -331,7 +332,16 @@ static void console_input_thread() {
         uint8_t ch = 0;
         ssize_t n = read(fd, &ch, 1);
         if(n != 1) {
-            usleep(5000);
+            // 没有按键时阻塞等,别 5ms 空转:空闲时这就是每秒 200 次唤醒。
+            struct pollfd p {};
+            p.fd = fd;
+            p.events = POLLIN;
+            // 切走 VT 时 fd 可能一直报 ERR/HUP,别让它变成更快的空转。
+            if(poll(&p, 1, -1) < 0) {
+                if(errno != EINTR) usleep(100000);
+            } else if(p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                usleep(100000);
+            }
             continue;
         }
 

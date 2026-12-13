@@ -40,11 +40,14 @@
 #include <cstring>
 #include <ctime>
 #include <dirent.h>
+#include <fcntl.h>
 #include <functional>
+#include <linux/fb.h>
 #include <map>
 #include <mutex>
 #include <net/if.h>
 #include <set>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <string>
 #include <thread>
@@ -11944,7 +11947,69 @@ static void handle_key(int key) {
     if(g_bl_osd_until) draw_backlight_osd();
 }
 
+// 屏幕是这台机器最大的耗电项:背光 50% 加上 LCD 控制器持续扫描。
+// 空闲 30s 压到 10%,120s 关背光并 FBIOBLANK;任意按键立即恢复。
+// 只接管自己调暗/关掉的情况,用户手动关的背光(backlight_is_off)不动。
+static constexpr uint32_t kIdleDimMs = 30000;
+static constexpr uint32_t kIdleOffMs = 120000;
+static constexpr int kIdleDimPercent = 10;
+
+static uint32_t g_idle_last_input_ms = 0;
+static int g_idle_saved_pct = 0;  // >0: 已进入空闲,唤醒时恢复到这个亮度
+static bool g_idle_screen_off = false;
+
+static bool fb_blank_set(bool blank) {
+    static int fd = -1;
+    if(fd < 0) {
+        const char *path = getenv("PJOURNAL_FB");
+        if(!path || !*path) path = "/dev/fb0";
+        fd = open(path, O_RDWR | O_CLOEXEC);
+    }
+    if(fd < 0) return false;
+    return ioctl(fd, FBIOBLANK, blank ? FB_BLANK_NORMAL : FB_BLANK_UNBLANK) == 0;
+}
+
+static void idle_wake() {
+    bool changed = false;
+    if(g_idle_screen_off) {
+        fb_blank_set(false);
+        g_idle_screen_off = false;
+        changed = true;
+    }
+    if(g_idle_saved_pct > 0) {
+        const int pct = g_idle_saved_pct;
+        g_idle_saved_pct = 0;
+        backlight_set_percent(pct);
+        changed = true;
+    }
+    if(changed) lv_obj_invalidate(lv_screen_active());
+}
+
+static void idle_note_input() {
+    idle_wake();
+    g_idle_last_input_ms = lv_tick_get();
+}
+
+static void idle_process() {
+    if(!backlight_available() || backlight_is_off()) return;
+    const uint32_t now = lv_tick_get();
+    if(g_idle_last_input_ms == 0) { g_idle_last_input_ms = now; return; }
+    const uint32_t idle = now - g_idle_last_input_ms;
+
+    if(g_idle_saved_pct == 0 && idle >= kIdleDimMs) {
+        int cur = backlight_current_percent();
+        g_idle_saved_pct = cur > 0 ? cur : kIdleDimPercent;
+        if(cur > kIdleDimPercent) backlight_set_percent(kIdleDimPercent);
+    }
+    if(!g_idle_screen_off && g_idle_saved_pct > 0 && idle >= kIdleOffMs) {
+        if(!backlight_is_off()) backlight_toggle_power();
+        fb_blank_set(true);
+        g_idle_screen_off = true;
+    }
+}
+
 extern "C" void app_ui_handle_key(int key) {
+    idle_note_input();
     handle_key(key);
 }
 
@@ -11998,15 +12063,17 @@ void app_ui_return_to_main() {
 }
 
 // 按键由输入线程写 eventfd 唤醒,主循环平时可以睡久一点。终端要频繁读 PTY
-// 输出(回显、程序输出),保持 5ms;其它界面没有非要 5ms 一次的活,30ms 够了,
-// 搜索扫描/状态刷新都是按时间戳判断,不受轮询间隔影响。
+// 输出(回显、程序输出),保持 5ms;其它界面没有非要 30ms 一次的活,100ms 够了
+// (按键会立即叫醒),搜索扫描/状态刷新都是按时间戳判断,不受轮询间隔影响。
 int app_ui_poll_interval_ms() {
-    return g_screen == Screen::Terminal ? 5 : 30;
+    return g_screen == Screen::Terminal ? 5 : 100;
 }
 
 void app_ui_tick() {
     // 网络剪贴板的 WiFi 连接在后台线程跑;结果在这里回主线程(菜单开着时也要跑)。
     clip_web_poll();
+    // 空闲暗屏/关屏也要在菜单盖着时继续计时。
+    idle_process();
     // 浮层菜单开着时,底层界面(尤其 flomo/terminal)不能继续 tick —— 它们可能重建
     // root,把盖在上面的菜单层一起删掉。菜单自己按按键事件重绘,不需要帧定时。
     if(g_clip_menu.active || g_sc_active) return;
