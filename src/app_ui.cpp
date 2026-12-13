@@ -11948,11 +11948,11 @@ static void handle_key(int key) {
 }
 
 // 屏幕是这台机器最大的耗电项:背光 50% 加上 LCD 控制器持续扫描。
-// 空闲 30s 压到 10%,120s 关背光并 FBIOBLANK;任意按键立即恢复。
+// 空闲 30s 压到 20%,120s 关背光并 FBIOBLANK;任意按键立即恢复。
 // 只接管自己调暗/关掉的情况,用户手动关的背光(backlight_is_off)不动。
 static constexpr uint32_t kIdleDimMs = 30000;
 static constexpr uint32_t kIdleOffMs = 120000;
-static constexpr int kIdleDimPercent = 10;
+static constexpr int kIdleDimPercent = 20;
 
 static uint32_t g_idle_last_input_ms = 0;
 static int g_idle_saved_pct = 0;  // >0: 已进入空闲,唤醒时恢复到这个亮度
