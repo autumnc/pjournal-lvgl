@@ -1,6 +1,7 @@
 [submodule "third_party/lvgl"]
 	path = third_party/lvgl
-	url = https://github.com/lvgl/lvgl.git
+	# fork carrying the local color-glyph/CBDT patches (branch pjournal-color-emoji)
+	url = https://github.com/autumnc/lvgl.git
 [submodule "third_party/freetype"]
 	path = third_party/freetype
 	url = https://gitlab.freedesktop.org/freetype/freetype.git
