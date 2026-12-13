@@ -24,57 +24,157 @@ std::thread g_thread;
 uint16_t g_port = 80;
 
 // 网页是编译进程序的常量,不占运行时内存;条目内容直接从历史缓冲发送。
-const char PAGE[] = R"raw(<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
+const char PAGE[] = R"raw(<!DOCTYPE html>
+<html lang="zh"><head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>pjournal 网络剪贴板</title>
+<meta name="color-scheme" content="light dark">
+<title>网络剪贴板 · pjournal</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:820px;margin:0 auto;padding:12px;font-size:14px}
-h1{font-size:18px;margin:0 0 8px}
-#msg{padding:6px;border-radius:4px;margin:8px 0;display:none}
-.ok{background:#d4edda;color:#155724}.err{background:#f8d7da;color:#721c24}
-table{width:100%;border-collapse:collapse;margin-bottom:10px}
-th,td{padding:6px;border-bottom:1px solid #eee;text-align:left;font-size:13px}
-.pv{cursor:pointer;color:#2563eb;word-break:break-all}
-button{padding:3px 10px;font-size:12px;cursor:pointer;margin-right:4px}
-textarea{width:100%;height:220px;font-family:monospace;font-size:13px;box-sizing:border-box}
-.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
+:root{
+  --bg:#f4f6fa;--panel:#fff;--panel-2:#fafbfe;--text:#1b1f27;--muted:#6b7280;
+  --line:#e3e7ef;--line-2:#d5dbe6;--accent:#3b6ef5;--accent-2:#7c5cff;
+  --danger:#d92d20;--ok-bg:#e9f9f1;--ok-ink:#0a6b45;--err-bg:#fdecea;--err-ink:#a4241b;
+  --hover:#f2f5fd;--sel:#eaf0ff;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);
+}
+@media(prefers-color-scheme:dark){
+  :root{
+    --bg:#0e1116;--panel:#161a21;--panel-2:#12161c;--text:#e7eaf0;--muted:#98a2b3;
+    --line:#252b35;--line-2:#313846;--accent:#6b95ff;--accent-2:#9b7cff;
+    --danger:#ff6b6b;--ok-bg:#0f2a21;--ok-ink:#7be2b4;--err-bg:#2b1517;--err-ink:#ff9aa1;
+    --hover:#1a2029;--sel:#1b2742;
+    --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:radial-gradient(1100px 380px at 50% -170px,rgba(59,110,245,.14),transparent 70%),var(--bg);
+  color:var(--text);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 56px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logo{flex:0 0 auto;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:var(--shadow)}
+.logo svg{width:22px;height:22px}
+.title h1{margin:0;font-size:19px;font-weight:650;letter-spacing:.2px}
+.title .sub{margin-top:2px;color:var(--muted);font-size:12.5px}
+.pill{margin-left:auto;flex:0 0 auto;color:var(--muted);font-size:12.5px;padding:6px 12px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);font-variant-numeric:tabular-nums}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+.card+.card{margin-top:16px}
+.card-h{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line);
+  font-size:13.5px;font-weight:600}
+.card-h .hint{margin-left:auto;font-weight:400;color:var(--muted);font-size:12px}
+.tbl{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--line);font-size:13.5px;vertical-align:middle}
+th{font-size:12px;font-weight:600;color:var(--muted);background:var(--panel-2);letter-spacing:.3px}
+.c-i{width:58px;color:var(--muted);font-variant-numeric:tabular-nums}
+.c-b{width:92px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.c-a{width:172px;text-align:right}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:var(--hover)}
+tbody tr.sel{background:var(--sel)}
+tbody tr:last-child td{border-bottom:none}
+.pv{cursor:pointer;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv:hover{color:var(--accent)}
+.empty{padding:34px 14px;text-align:center;color:var(--muted)}
+.btn{appearance:none;border:1px solid var(--line-2);background:var(--panel);color:var(--text);
+  padding:7px 14px;border-radius:10px;font:inherit;font-size:13px;cursor:pointer;
+  transition:background .12s,border-color .12s,transform .06s}
+.btn:hover{background:var(--hover)}
+.btn:active{transform:translateY(1px)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.sm{padding:4px 10px;border-radius:8px;font-size:12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.07);background:var(--accent)}
+.btn.danger{color:var(--danger);border-color:rgba(217,45,32,.35)}
+.btn.danger:hover{background:var(--err-bg)}
+.editor{padding:14px 16px 16px}
+textarea{width:100%;min-height:230px;resize:vertical;padding:14px;border-radius:12px;
+  border:1px solid var(--line-2);background:var(--panel-2);color:var(--text);
+  font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;outline:none}
+textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,110,245,.22)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.toolbar .grow{flex:1}
+.note{color:var(--muted);font-size:12px}
+kbd{font:11px ui-monospace,monospace;border:1px solid var(--line-2);border-bottom-width:2px;
+  border-radius:5px;padding:1px 5px;background:var(--panel-2)}
+#toast{position:fixed;left:50%;top:18px;z-index:20;transform:translate(-50%,-14px);opacity:0;pointer-events:none;
+  padding:9px 16px;border-radius:11px;font-size:13px;box-shadow:var(--shadow);transition:opacity .2s,transform .2s}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.ok{background:var(--ok-bg);color:var(--ok-ink)}
+#toast.err{background:var(--err-bg);color:var(--err-ink)}
+@media(max-width:620px){
+  .wrap{padding:20px 12px 40px}
+  .c-i,.c-b{display:none}
+  .c-a{width:132px}
+  th,td{padding:10px}
+  .btn.sm{padding:4px 8px}
+}
 </style></head><body>
-<h1>pjournal 网络剪贴板</h1>
-<div id="msg"></div>
-<table><thead><tr><th>#</th><th>内容（首行）</th><th>字节</th><th>操作</th></tr></thead>
-<tbody id="list"></tbody></table>
-<div class="row">
-<button onclick="newEntry()">新建</button>
-<button onclick="save()">保存</button>
-<button onclick="del()">删除当前条目</button>
+<div class="wrap">
+<header>
+  <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></div>
+  <div class="title"><h1>网络剪贴板</h1><div class="sub">pjournal · 在电脑上查看和编辑设备剪贴板历史</div></div>
+  <div class="pill" id="count">0 条</div>
+</header>
+<div id="toast" role="status" aria-live="polite"></div>
+<section class="card">
+  <div class="card-h">历史记录<span class="hint">最新的在最前 · 点击内容载入编辑</span></div>
+  <table class="tbl">
+    <thead><tr><th class="c-i">#</th><th>内容（首行）</th><th class="c-b">大小</th><th class="c-a">操作</th></tr></thead>
+    <tbody id="list"></tbody>
+  </table>
+</section>
+<section class="card">
+  <div class="card-h">编辑区<span class="hint">保存后即写入设备剪贴板历史</span></div>
+  <div class="editor">
+    <textarea id="txt" placeholder="在 PC 上粘贴文本，点“保存”即写入设备剪贴板历史（最新的在最前）"></textarea>
+    <div class="toolbar">
+      <button class="btn" onclick="newEntry()">新建</button>
+      <button class="btn primary" onclick="save()">保存</button>
+      <button class="btn danger" onclick="del()">删除当前条目</button>
+      <span class="grow"></span>
+      <span class="note"><kbd>Ctrl</kbd>+<kbd>S</kbd> 保存</span>
+    </div>
+  </div>
+</section>
 </div>
-<textarea id="txt" placeholder="在 PC 上粘贴文本，点“保存”即写入设备剪贴板历史（最新的在最前）"></textarea>
 <script>
-var cur=-1;
+var cur=-1,toastTimer=0;
+function $(id){return document.getElementById(id)}
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
-function msg(t,ok){var e=document.getElementById('msg');e.textContent=t;e.className=ok?'ok':'err';e.style.display='block';setTimeout(function(){e.style.display='none'},2500)}
+function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(n<10240?1:0)+' KB';return (n/1048576).toFixed(1)+' MB'}
+function msg(t,ok){var e=$('toast');e.textContent=t;e.className=(ok?'ok':'err')+' show';clearTimeout(toastTimer);toastTimer=setTimeout(function(){e.className=ok?'ok':'err'},2400)}
 function load(){
  fetch('/api/list').then(r=>r.json()).then(d=>{
+  $('count').textContent=d.length+' 条';
   var h='';
-  d.forEach(e=>{h+='<tr><td>'+e.i+'</td><td class="pv" onclick="edit('+e.i+')">'+esc(e.preview||'（空）')+'</td><td>'+e.len+'</td><td><button onclick="edit('+e.i+')">编辑</button><button onclick="delAt('+e.i+')">删除</button></td></tr>'});
-  if(!d.length)h='<tr><td colspan="4">（暂无条目）</td></tr>';
-  document.getElementById('list').innerHTML=h;
+  d.forEach(e=>{h+='<tr class="'+(e.i===cur?'sel':'')+'"><td class="c-i">'+e.i+'</td><td class="pv" title="点击载入" onclick="edit('+e.i+')">'+esc(e.preview||'（空）')+'</td><td class="c-b">'+fmt(e.len)+'</td><td class="c-a"><button class="btn sm" onclick="edit('+e.i+')">编辑</button> <button class="btn sm danger" onclick="delAt('+e.i+')">删除</button></td></tr>'});
+  if(!d.length)h='<tr><td colspan="4" class="empty">暂无条目，在上方新建或粘贴文本</td></tr>';
+  $('list').innerHTML=h;
  }).catch(()=>msg('加载失败',false));
 }
-function edit(i){fetch('/api/item?i='+i).then(r=>r.text()).then(t=>{cur=i;document.getElementById('txt').value=t;msg('已载入第 '+i+' 条')}).catch(()=>msg('读取失败',false))}
-function newEntry(){cur=-1;document.getElementById('txt').value='';msg('输入新文本后点保存')}
+function edit(i){fetch('/api/item?i='+i).then(r=>r.text()).then(t=>{cur=i;$('txt').value=t;load();msg('已载入第 '+i+' 条',true)}).catch(()=>msg('读取失败',false))}
+function newEntry(){cur=-1;$('txt').value='';load();$('txt').focus();msg('输入新文本后点保存',true)}
 function save(){
- var body=document.getElementById('txt').value;
+ var body=$('txt').value;
  if(!body){msg('内容为空',false);return}
  var url=cur<0?'/api/add':'/api/item?i='+cur;
  fetch(url,{method:'POST',headers:{'Content-Type':'text/plain; charset=utf-8'},body:body})
- .then(r=>r.json()).then(d=>{if(d.ok){msg('已保存',true);load()}else msg('保存失败: '+(d.error||''),false)})
+ .then(r=>r.json()).then(d=>{if(d.ok){msg('已保存',true);load()}else msg('保存失败：'+(d.error||''),false)})
  .catch(()=>msg('保存失败',false));
 }
 function del(){if(cur>=0)delAt(cur);else msg('先选择一条',false)}
-function delAt(i){if(!confirm('删除第 '+i+' 条?'))return;fetch('/api/delete?i='+i,{method:'POST'}).then(r=>r.json()).then(d=>{
- if(d.ok){if(cur===i)cur=-1;else if(cur>i)cur--;if(cur<0)document.getElementById('txt').value='';}
- msg(d.ok?'已删除':('删除失败: '+(d.error||'')),d.ok);load()})}
+function delAt(i){if(!confirm('删除第 '+i+' 条？'))return;fetch('/api/delete?i='+i,{method:'POST'}).then(r=>r.json()).then(d=>{
+ if(d.ok){if(cur===i)cur=-1;else if(cur>i)cur--;if(cur<0)$('txt').value='';}
+ msg(d.ok?'已删除':('删除失败：'+(d.error||'')),d.ok);load()})}
+document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();save()}});
 load();
 </script></body></html>)raw";
 
