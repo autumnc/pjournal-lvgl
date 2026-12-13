@@ -144,9 +144,14 @@ int main() {
 
     while(!app_ui_should_quit()) {
         app_ui_tick();
-        lv_timer_handler();
+        // 睡到下一个 LVGL timer 或界面建议的轮询间隔为止;按键会写 eventfd 把
+        // 这里立刻叫醒,所以不必再用固定 5ms 空转。
+        const uint32_t next = lv_timer_handler();
         g_linux_ime.flush_user_dict_idle();
-        usleep(5000);
+        int wait_ms = app_ui_poll_interval_ms();
+        if(next != LV_NO_TIMER_READY && next < (uint32_t)wait_ms) wait_ms = (int)next;
+        if(wait_ms < 1) wait_ms = 1;
+        linux_input_wait(wait_ms);
     }
     g_linux_ime.flush_user_dict_now();
     linux_console_restore();

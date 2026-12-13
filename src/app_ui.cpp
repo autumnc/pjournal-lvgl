@@ -2969,10 +2969,25 @@ static void render_main() {
     draw_status_bar(main_status_text(), true);
 }
 
+// FNV-1a。64 位主机用 64 位参数,32 位设备用 32 位参数(截断 64 位初值反而更差)。
+static size_t fnv1a_init() {
+    return sizeof(size_t) == 8 ? (size_t)0xcbf29ce484222325ULL : (size_t)0x811c9dc5u;
+}
+static size_t fnv1a_append(size_t h, const char *data, size_t len) {
+    const size_t prime = sizeof(size_t) == 8 ? (size_t)0x100000001b3ULL : (size_t)0x01000193u;
+    for(size_t i = 0; i < len; ++i) {
+        h ^= (unsigned char)data[i];
+        h *= prime;
+    }
+    return h;
+}
+
 // 正文和上次保存/载入时是否一致。直接比哈希,不依赖 LVGL 的文本变更事件。
+// 直接在 C 串上算,省掉 std::hash<std::string> 隐式构造临时串的整篇正文拷贝。
 static size_t editor_text_hash() {
     const char *t = g_editor ? lv_textarea_get_text(g_editor) : nullptr;
-    return std::hash<std::string>{}(t ? t : "");
+    if(!t) t = "";
+    return fnv1a_append(fnv1a_init(), t, strlen(t));
 }
 
 static void editor_mark_clean() {
@@ -11870,6 +11885,13 @@ void app_ui_return_to_main() {
     goto_screen(Screen::Main);
 }
 
+// 按键由输入线程写 eventfd 唤醒,主循环平时可以睡久一点。终端要频繁读 PTY
+// 输出(回显、程序输出),保持 5ms;其它界面没有非要 5ms 一次的活,30ms 够了,
+// 搜索扫描/状态刷新都是按时间戳判断,不受轮询间隔影响。
+int app_ui_poll_interval_ms() {
+    return g_screen == Screen::Terminal ? 5 : 30;
+}
+
 void app_ui_tick() {
     // 浮层菜单开着时,底层界面(尤其 flomo/terminal)不能继续 tick —— 它们可能重建
     // root,把盖在上面的菜单层一起删掉。菜单自己按按键事件重绘,不需要帧定时。
@@ -11930,8 +11952,12 @@ void app_ui_tick() {
 
     std::string body = lv_textarea_get_text(g_editor);
     if(body.empty() || !utf8_valid(body)) return;
-    std::string key = body + "\n" + g_edit_file + "\n" + g_prompt;
-    size_t h = std::hash<std::string>{}(key);
+    // 增量算哈希,别为了比对再拼一份 body + 文件名的临时串。
+    size_t h = fnv1a_append(fnv1a_init(), body.data(), body.size());
+    h = fnv1a_append(h, "\n", 1);
+    h = fnv1a_append(h, g_edit_file.data(), g_edit_file.size());
+    h = fnv1a_append(h, "\n", 1);
+    h = fnv1a_append(h, g_prompt.data(), g_prompt.size());
     if(h == g_last_recovery_hash) return;
 
     if(g_settings.auto_save()) {

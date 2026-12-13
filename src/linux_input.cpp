@@ -11,7 +11,10 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <linux/kd.h>
+#include <mutex>
+#include <poll.h>
 #include <string>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <thread>
@@ -222,6 +225,28 @@ static void dispatch_key_async(void *p) {
     app_ui_handle_key(key);
 }
 
+// 输入线程 → 主循环的唤醒通道。主循环平时睡到下一个 LVGL timer 或最长轮询
+// 间隔,按键排队后写一下 eventfd 让它立刻醒来跑 lv_timer_handler。
+static int g_wake_fd = -1;
+static std::once_flag g_wake_once;
+
+static int wake_fd() {
+    std::call_once(g_wake_once, [] {
+        const int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+        if(fd >= 0) g_wake_fd = fd;
+    });
+    return g_wake_fd;
+}
+
+static void wake_main() {
+    const int fd = wake_fd();
+    if(fd < 0) return;
+    const uint64_t one = 1;
+    // EAGAIN:计数还没被消费,已经够唤醒一次,不用再写。
+    ssize_t w = write(fd, &one, sizeof one);
+    (void)w;
+}
+
 static void dispatch_key(int key) {
     if(!key) return;
     // 这里跑在输入线程上,而 lv_async_call → lv_timer_create → lv_ll_ins_head 是往
@@ -232,6 +257,23 @@ static void dispatch_key(int key) {
     lv_lock();
     lv_async_call(dispatch_key_async, (void *)(intptr_t)key);
     lv_unlock();
+    wake_main();
+}
+
+void linux_input_wait(int timeout_ms) {
+    const int fd = wake_fd();
+    if(fd < 0) {
+        if(timeout_ms > 0) usleep((useconds_t)timeout_ms * 1000);
+        return;
+    }
+    struct pollfd p {};
+    p.fd = fd;
+    p.events = POLLIN;
+    const int pr = poll(&p, 1, timeout_ms);
+    if(pr > 0) {
+        uint64_t v;
+        while(read(fd, &v, sizeof v) > 0) {}
+    }
 }
 
 static bool read_byte(int fd, uint8_t &ch) {
