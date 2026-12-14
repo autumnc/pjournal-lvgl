@@ -56,6 +56,7 @@ static constexpr int APP_KEY_CTRL_H = 0xAA;  // Ctrl+H:显示/隐藏 AI 会话�
 static constexpr int APP_KEY_ALT_W = 0xAB;   // Alt/GUI+W:模板日记取天气
 static constexpr int APP_KEY_MD_TOGGLE = 0xAC;  // Ctrl+M:Markdown 实时渲染开关
 static constexpr int APP_KEY_TOC = 0xAD;        // Alt+O:大纲目录(TOC)
+static constexpr int APP_KEY_F11 = 0xAE;        // F11:终端转发给 shell(tmux prefix)
 // 修饰键单击(与 include/key_codes.h 的 KEY_MOD_TAP_* 一致):输入法拿它当字母选字键
 static constexpr int APP_KEY_MOD_TAP_LCTRL = 0xB0;
 static constexpr int APP_KEY_MOD_TAP_LGUI = 0xB1;
@@ -172,6 +173,8 @@ static int map_key(int code, const InputState &st) {
         if(code == KEY_M) return APP_KEY_MD_TOGGLE;  // 撞 Enter 的 0x0D,给专用码
         if(code == KEY_SLASH) return APP_KEY_SEARCH;
         if(code == KEY_MINUS) return APP_KEY_FULLWIDTH_TOGGLE;
+        // menu 键(KEY_LEFTMETA)已不再译成 PageUp;PageUp 改成 Ctrl+PageDown。
+        if(code == KEY_PAGEDOWN) return APP_KEY_PAGE_UP;
         if(code == KEY_F) return st.shift ? APP_KEY_TRAD_TOGGLE : 0x06;
         if(code == KEY_Z) return st.shift ? APP_KEY_REDO : 0x1A;
         if(code == KEY_QUESTION || (st.shift && code == KEY_SLASH)) return APP_KEY_HELP;
@@ -182,6 +185,7 @@ static int map_key(int code, const InputState &st) {
     // 真键盘的 F 键由 tty 送出字符串序列(见 parse_csi_key),这里覆盖 PJOURNAL_INPUT 那条纯 evdev 路。
     if(!st.ctrl && !st.alt && code >= KEY_F1 && code <= KEY_F10)
         return APP_KEY_FILE_BASE + fkey_file_slot(code - KEY_F1 + 1);
+    if(!st.ctrl && !st.alt && code == KEY_F11) return APP_KEY_F11;
     switch(code) {
     case KEY_UP: return st.shift ? APP_KEY_SHIFT_UP : APP_KEY_UP;
     case KEY_DOWN: return st.shift ? APP_KEY_SHIFT_DOWN : APP_KEY_DOWN;
@@ -290,7 +294,9 @@ static int parse_csi_key(const std::string &seq) {
     if(seq == "[H" || seq == "[1~") return APP_KEY_HOME;
     if(seq == "[F" || seq == "[4~") return APP_KEY_END;
     if(seq == "[5~") return APP_KEY_PAGE_UP;
-    if(seq == "[6~") return APP_KEY_PAGE_DOWN;
+    // Ctrl+PageDown = PageUp。设备键表把这一组合直译成 0xA0(见 dm200_console.map),
+    // 这里覆盖外接键盘:tty 仍然只发 [6~,按住 Ctrl 的原始事件由修饰键线程记录。
+    if(seq == "[6~") return g_ctrl_held.load() ? APP_KEY_PAGE_UP : APP_KEY_PAGE_DOWN;
     if(seq == "[3~") return 127;
     if(seq == "[1;2A") return APP_KEY_SHIFT_UP;
     if(seq == "[1;2B") return APP_KEY_SHIFT_DOWN;
@@ -300,6 +306,7 @@ static int parse_csi_key(const std::string &seq) {
     // 不认的话会掉进下面的 fallback 变成裸 Esc(在主页上等于打开设置)。
     if(seq.size() == 3 && seq[0] == '[' && seq[1] == '[' && seq[2] >= 'A' && seq[2] <= 'E')
         return APP_KEY_FILE_BASE + fkey_file_slot(seq[2] - 'A' + 1);
+    if(seq == "[23~") return APP_KEY_F11;
     if(seq.size() >= 3 && seq[0] == '[' && seq.back() == '~') {
         int n = atoi(seq.c_str() + 1);
         if(n >= 17 && n <= 21) return APP_KEY_FILE_BASE + fkey_file_slot(n - 17 + 6);

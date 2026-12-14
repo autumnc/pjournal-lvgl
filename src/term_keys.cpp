@@ -41,6 +41,7 @@ std::string bytes_for(int key, bool app_cursor_keys) {
     case KEY_FILE_BASE + 7: return "\033[18~";   // F7
     case KEY_FILE_BASE + 8: return "\033[19~";   // F8
     case KEY_FILE_BASE + 9: return "\033[20~";   // F9
+    case KEY_F11: return "\033[23~";
 
     default: break;
     }
