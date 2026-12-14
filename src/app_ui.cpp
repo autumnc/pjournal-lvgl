@@ -132,6 +132,7 @@ static const Action k_actions[] = {
     {'n', "浮墨笔记", "\xF3\xB1\xAB\xB1", Screen::Flomo},   // U+F1AF1
     {'c', "终端", "\xEF\x84\xA0", Screen::Terminal},        // U+F120
     {'s', "设置", LV_SYMBOL_SETTINGS, Screen::Settings},
+    {'?', "使用说明", "\xF3\xB0\x9E\x8B", Screen::Help},      // U+F078B
 };
 
 static Theme g_theme;
@@ -5262,35 +5263,557 @@ static void render_sync() {
     draw_status_bar(g_sync_done ? "同步完成" : "WebDAV");
 }
 
+// ── 使用说明 ────────────────────────────────────────────────────────
+// 照 pjournal-esp32 的 README 整理成本版实际按键。左侧章节、右侧条目，
+// 全部颜色取自当前主题(g_theme)，换主题重绘即可生效；↑↓ 滚动，←→ 翻章。
+enum : uint8_t { kHelpBlank, kHelpSection, kHelpKey, kHelpBody, kHelpNote };
+
+struct HelpLine {
+    uint8_t kind;
+    const char *key;
+    const char *text;
+};
+
+struct HelpChapter {
+    const char *title;
+    const HelpLine *lines;
+    int count;
+};
+
+static const HelpLine k_help_start[] = {
+    {kHelpBody, nullptr,
+     "pjournal-lvgl 是运行在 Linux 帧缓冲上的个人日记工具：写作、任务管理、大纲、灵感、"
+     "AI 对话与终端都在这一个键盘界面里完成。"},
+    {kHelpBody, nullptr, "数据全部保存在本地；WebDAV 同步和 AI 功能需要联网，并在设置里填好账号。"},
+    {kHelpSection, nullptr, "快速开始"},
+    {kHelpKey, "Ctrl+? / ?", "随时打开本说明"},
+    {kHelpKey, "Ctrl+Q", "退出程序，会先弹出确认框"},
+    {kHelpKey, "Ctrl+I", "打开灵感面板"},
+    {kHelpKey, "Alt+V", "剪贴板历史，保留最近 20 条"},
+    {kHelpNote, nullptr, "界面文字为中文；所有文本与文件均按 UTF-8 处理。"},
+    {kHelpNote, nullptr, "字体优先从 ~/.fonts 加载 TTF/OTF，可在设置里更换正文字体。"},
+    {kHelpSection, nullptr, "保存与恢复"},
+    {kHelpBody, nullptr, "日记按日期保存在设置里的「保存位置」，一天一篇，文件名由日期生成。"},
+    {kHelpKey, "Ctrl+S", "立即保存当前内容"},
+    {kHelpBody, nullptr,
+     "开启「自动保存」后，停止输入一段时间会自动落盘；「恢复草稿」会在异常退出后"
+     "下次进入时提示恢复。"},
+    {kHelpSection, nullptr, "三种工作模式"},
+    {kHelpBody, nullptr,
+     "设置→工作模式：个人日记（默认）、快捷编辑（F1-F10 编辑十个固定文件）、"
+     "文件编辑（直接打开任意文件）。"},
+};
+
+static const HelpLine k_help_main[] = {
+    {kHelpBody, nullptr, "首页上方是日历，下方是一排功能入口，最底部是状态栏。"},
+    {kHelpBody, nullptr, "写过日记的日期显示 ✓，已经过去但没有记录的日期显示圆点。"},
+    {kHelpSection, nullptr, "导航"},
+    {kHelpKey, "← → / h l", "左右移动选中项"},
+    {kHelpKey, "↑ ↓ / j k", "同样可以移动，到两端就停住"},
+    {kHelpKey, "Enter", "打开选中的功能"},
+    {kHelpKey, "Home / End", "跳到第一项 / 最后一项"},
+    {kHelpSection, nullptr, "功能入口"},
+    {kHelpKey, "p", "提示写作：随机写作提示 + 编辑器"},
+    {kHelpKey, "f", "自由写作：空白编辑器"},
+    {kHelpKey, "m", "模板日记：按设置里的模板新建"},
+    {kHelpKey, "v", "查看过往日记"},
+    {kHelpKey, "w", "同步到 WebDAV"},
+    {kHelpKey, "t", "写作计划（GTD）"},
+    {kHelpKey, "o", "大纲写作"},
+    {kHelpKey, "a", "问 AI：全屏对话"},
+    {kHelpKey, "n", "浮墨笔记"},
+    {kHelpKey, "c", "终端"},
+    {kHelpKey, "s", "设置"},
+    {kHelpSection, nullptr, "状态栏"},
+    {kHelpBody, nullptr, "底部显示连续天数、总篇数、今日篇数；右侧是时间、电池与输入法状态。"},
+    {kHelpNote, nullptr, "周视图 / 月视图在设置→主页视图切换。"},
+};
+
+static const HelpLine k_help_editor[] = {
+    {kHelpBody, nullptr,
+     "编辑器支持 Markdown 实时渲染、标题折叠、查找替换、撤销重做、版本历史、"
+     "AI 润色与剪贴板。"},
+    {kHelpSection, nullptr, "输入与光标"},
+    {kHelpKey, "方向键", "移动光标"},
+    {kHelpKey, "Shift+方向键", "选择文本（没在组字时）"},
+    {kHelpKey, "Home / End", "行首 / 行尾"},
+    {kHelpKey, "PgUp / PgDn", "上下翻页"},
+    {kHelpKey, "Ctrl+Space", "开关输入法"},
+    {kHelpSection, nullptr, "编辑操作"},
+    {kHelpKey, "Ctrl+S", "保存"},
+    {kHelpKey, "Ctrl+A", "全选"},
+    {kHelpKey, "Ctrl+C / X / V", "复制 / 剪切 / 粘贴"},
+    {kHelpKey, "Ctrl+Z", "撤销"},
+    {kHelpKey, "Ctrl+R / Ctrl+Shift+Z", "重做"},
+    {kHelpKey, "Alt+V", "剪贴板历史"},
+    {kHelpKey, "Ctrl+/", "查找 / 替换"},
+    {kHelpKey, "Ctrl+Y", "版本历史（日记模式下）"},
+    {kHelpKey, "Ctrl+E", "文件面板（文件编辑时）"},
+    {kHelpSection, nullptr, "Markdown"},
+    {kHelpKey, "Ctrl+M", "即时开关 Markdown 渲染"},
+    {kHelpKey, "Ctrl+T", "折叠 / 展开当前标题（渲染开启时）"},
+    {kHelpKey, "Alt+O", "大纲目录（TOC）"},
+    {kHelpBody, nullptr,
+     "支持标题、列表、任务、引用、分隔线、代码、粗斜体、删除线、高亮与链接；"
+     "所有标记都按同宽替换，光标和选区保持对齐。"},
+    {kHelpBody, nullptr,
+     "列表行回车自动续行：无序列表接同样的圆点，有序列表序号递增；空列表项回车结束列表。"},
+    {kHelpSection, nullptr, "查找与替换"},
+    {kHelpKey, "Enter / Ctrl+Enter", "下一处 / 上一处"},
+    {kHelpKey, "Tab", "切换查找与替换输入框"},
+    {kHelpKey, "Ctrl+R", "替换当前匹配"},
+    {kHelpKey, "Ctrl+A", "全部替换"},
+    {kHelpKey, "Esc", "关闭面板"},
+    {kHelpSection, nullptr, "编辑模式与文字方向"},
+    {kHelpBody, nullptr,
+     "设置→编辑模式：正常 / 打字机（光标行固定在屏幕中央）/ 聚焦（暗化非当前行）/ 打字机聚焦。"},
+    {kHelpBody, nullptr, "设置→文字方向：横排 / 竖排。竖排可另开参考线，样式分实线、虚线、点线。"},
+    {kHelpSection, nullptr, "智能功能"},
+    {kHelpKey, "Ctrl+P", "生成写作提示（日记模式）"},
+    {kHelpKey, "Ctrl+O", "AI 润色；有选区时只润色选区"},
+    {kHelpKey, "Ctrl+W", "问 AI，带上当前选区或正文"},
+    {kHelpKey, "Ctrl+F", "发送到 Flomo"},
+    {kHelpKey, "Alt+W", "模板日记获取天气，填入 {{weather}}"},
+    {kHelpKey, "单击左 Win", "打开快捷菜单"},
+};
+
+static const HelpLine k_help_ime[] = {
+    {kHelpBody, nullptr,
+     "支持内置拼音与直连 rime（雾凇拼音）两种后端，在设置→输入法切换。直连 rime 的"
+     "方案、模糊音等由设备上的 rime 配置决定。"},
+    {kHelpSection, nullptr, "开关与切换"},
+    {kHelpKey, "Ctrl+Space", "开关输入法"},
+    {kHelpKey, "Ctrl+Shift", "切换 rime 方案（直连 rime 时）"},
+    {kHelpKey, "单按左 Shift", "临时英文模式"},
+    {kHelpKey, "Shift+Space", "全角 / 半角切换"},
+    {kHelpKey, "Ctrl+Shift+F", "简繁切换"},
+    {kHelpSection, nullptr, "候选操作"},
+    {kHelpKey, "1-9", "直接选择对应候选"},
+    {kHelpKey, "空格", "上屏首选"},
+    {kHelpKey, "方向键 / - =", "上 / 下翻页（rime 由方案绑定 - 与 =）"},
+    {kHelpKey, "Home / End", "竖排组字时上一页 / 下一页"},
+    {kHelpKey, "Ctrl+D", "删除模式：下次上屏的候选从用户词库删掉"},
+    {kHelpBody, nullptr,
+     "字母选字按键可设为关闭、Tab、左 Ctrl、左 Win、左 Alt、右 Alt、右 Win 或右 Ctrl。"},
+    {kHelpSection, nullptr, "竖排候选条"},
+    {kHelpBody, nullptr,
+     "竖排时候选条贴着光标所在列竖着排；框顶固定不跳，高度按这一页真实的候选数收缩，"
+     "不会再为空格候选白画整页。"},
+    {kHelpKey, "参考线", "设置→竖排参考线，样式可选实线、虚线、点线"},
+    {kHelpSection, nullptr, "设置项"},
+    {kHelpBody, nullptr,
+     "拼音模糊音、联想候选、整句候选、正文词优先、候选高亮和输入法字号都在设置里调整。"},
+};
+
+static const HelpLine k_help_browse[] = {
+    {kHelpBody, nullptr, "主界面按 v 打开过往日记，列表按日期倒序，可以过滤和全文检索。"},
+    {kHelpSection, nullptr, "日记列表"},
+    {kHelpKey, "↑ ↓ / j k", "选择条目"},
+    {kHelpKey, "Enter", "查看"},
+    {kHelpKey, "e", "编辑"},
+    {kHelpKey, "h", "版本历史"},
+    {kHelpKey, "d", "删除（需确认）"},
+    {kHelpKey, "t", "日历日期筛选"},
+    {kHelpKey, "/", "搜索：标题与首行实时过滤，Enter 做全文扫描"},
+    {kHelpKey, "Ctrl+F", "发送到 Flomo"},
+    {kHelpKey, "Esc / q", "返回"},
+    {kHelpSection, nullptr, "查看正文"},
+    {kHelpKey, "↑ ↓ / j k", "滚动一行"},
+    {kHelpKey, "PgUp / PgDn", "翻页"},
+    {kHelpKey, "e", "编辑当前篇"},
+    {kHelpKey, "h", "版本历史"},
+    {kHelpKey, "q / Esc", "返回"},
+    {kHelpSection, nullptr, "版本历史"},
+    {kHelpKey, "↑ ↓ / j k", "选择版本"},
+    {kHelpKey, "Enter", "预览"},
+    {kHelpKey, "r", "恢复此版本（需确认）"},
+    {kHelpKey, "d", "删除此版本（需确认）"},
+    {kHelpKey, "q / Esc", "返回"},
+    {kHelpNote, nullptr, "版本历史需要在设置里开启「历史版本」。"},
+};
+
+static const HelpLine k_help_gtd[] = {
+    {kHelpBody, nullptr, "分层任务管理：任务归属项目，可带优先级、状态、截止日期、情境与标签。"},
+    {kHelpSection, nullptr, "视图"},
+    {kHelpKey, "1-5 / ← →", "切换视图"},
+    {kHelpSection, nullptr, "列表"},
+    {kHelpKey, "↑ ↓", "上下移动"},
+    {kHelpKey, "j / k", "上移 / 下移任务"},
+    {kHelpKey, "h / l", "提升 / 降低层级"},
+    {kHelpKey, "z / Z", "折叠 / 全部折叠展开"},
+    {kHelpKey, "a / i", "添加任务 / 子任务"},
+    {kHelpKey, "r", "重命名"},
+    {kHelpKey, "Enter", "打开详情"},
+    {kHelpKey, "空格", "切换完成状态"},
+    {kHelpKey, "Shift+↑↓", "多选"},
+    {kHelpKey, "d", "删除（多选时批量）"},
+    {kHelpKey, "/", "筛选"},
+    {kHelpKey, "c / t", "情境 / 标签管理"},
+    {kHelpKey, "s", "摘要"},
+    {kHelpKey, "A", "归档管理"},
+    {kHelpKey, "n", "新建项目"},
+    {kHelpKey, "?", "帮助"},
+    {kHelpSection, nullptr, "详情"},
+    {kHelpKey, "↑ ↓", "选择字段"},
+    {kHelpKey, "Enter", "编辑字段"},
+    {kHelpKey, "空格", "切换状态 / 优先级"},
+    {kHelpKey, "s", "摘要"},
+    {kHelpKey, "Ctrl+Enter", "保存备注（编辑备注时）"},
+    {kHelpKey, "Esc", "返回"},
+    {kHelpSection, nullptr, "通用"},
+    {kHelpKey, "Esc / q", "返回 / 取消"},
+};
+
+static const HelpLine k_help_outline[] = {
+    {kHelpBody, nullptr,
+     "以项目为单位组织标题树，可折叠、调整层级、加书签与标签，节点还能关联到文件。"},
+    {kHelpSection, nullptr, "项目列表"},
+    {kHelpKey, "↑ ↓", "选择项目"},
+    {kHelpKey, "Enter", "打开项目"},
+    {kHelpKey, "n", "新建项目"},
+    {kHelpKey, "d", "删除项目"},
+    {kHelpKey, "Esc", "返回主界面"},
+    {kHelpSection, nullptr, "大纲列表"},
+    {kHelpKey, "↑ ↓", "选择标题"},
+    {kHelpKey, "a / i", "添加同级 / 子标题"},
+    {kHelpKey, "r", "重命名"},
+    {kHelpKey, "Enter", "详情面板"},
+    {kHelpKey, "f", "关联文件并编辑"},
+    {kHelpKey, "s", "摘要"},
+    {kHelpKey, "d", "删除"},
+    {kHelpKey, "c", "清除文件关联"},
+    {kHelpKey, "Tab", "切换项目"},
+    {kHelpKey, "/", "筛选标题"},
+    {kHelpKey, "t / b", "标签 / 书签管理"},
+    {kHelpKey, "m", "加 / 去书签"},
+    {kHelpKey, "z / Z", "折叠 / 全部折叠"},
+    {kHelpKey, "j / k", "上 / 下移动"},
+    {kHelpKey, "h / l", "提升 / 降低层级"},
+    {kHelpKey, "Ctrl+E", "导出 Markdown"},
+    {kHelpSection, nullptr, "详情面板"},
+    {kHelpKey, "↑ ↓", "选择字段"},
+    {kHelpKey, "Enter", "编辑字段"},
+    {kHelpKey, "s / f", "摘要 / 关联文件"},
+    {kHelpKey, "Esc", "返回"},
+};
+
+static const HelpLine k_help_inspiration[] = {
+    {kHelpSection, nullptr, "灵感面板"},
+    {kHelpKey, "Ctrl+I", "打开 / 关闭灵感面板"},
+    {kHelpKey, "a", "添加"},
+    {kHelpKey, "Enter", "编辑"},
+    {kHelpKey, "k", "关键词"},
+    {kHelpKey, "/", "检索"},
+    {kHelpKey, "c", "复制到剪贴板"},
+    {kHelpKey, "d", "删除"},
+    {kHelpKey, "q / Esc", "返回"},
+    {kHelpBody, nullptr, "灵感保存在本地，可随时检索，或复制到编辑器和剪贴板历史。"},
+    {kHelpSection, nullptr, "模板日记"},
+    {kHelpBody, nullptr,
+     "在设置→模板日记选择模板。模板放在 ~/Templates，进入时展开 {{date}}、{{weekday}} "
+     "等占位符。"},
+    {kHelpKey, "m", "主界面打开模板日记"},
+    {kHelpKey, "Alt+W", "获取当前天气（模板含 {{weather}} 时）"},
+    {kHelpNote, nullptr, "天气地区在设置里填写；离线时取不到天气，正文不受影响。"},
+};
+
+static const HelpLine k_help_ai[] = {
+    {kHelpBody, nullptr,
+     "通过 DeepSeek 提供写作提示、润色和问答，需要在设置里填写 Deepseek Key。"},
+    {kHelpSection, nullptr, "打开方式"},
+    {kHelpKey, "a", "主界面全屏聊天"},
+    {kHelpKey, "Ctrl+W", "编辑器内浮窗，带入当前选区或正文"},
+    {kHelpKey, "Ctrl+P", "按个人设置生成写作提示"},
+    {kHelpKey, "Ctrl+O", "润色全文或选区"},
+    {kHelpSection, nullptr, "聊天"},
+    {kHelpKey, "Enter", "发送"},
+    {kHelpKey, "PgUp / PgDn", "滚动对话"},
+    {kHelpKey, "Ctrl+J", "新建会话"},
+    {kHelpKey, "Ctrl+H", "显示 / 隐藏会话列表"},
+    {kHelpKey, "↑ ↓ + Enter", "会话列表中选择并打开"},
+    {kHelpKey, "d / n", "会话列表中删除 / 新建"},
+    {kHelpKey, "Tab", "切换列表与输入焦点"},
+    {kHelpKey, "Ctrl+L", "清空当前会话"},
+    {kHelpKey, "Esc", "关闭"},
+    {kHelpBody, nullptr, "回答按 Markdown 渲染，问题与回答用不同的主题色区分；会话保存在内存里。"},
+    {kHelpSection, nullptr, "润色浮窗"},
+    {kHelpKey, "Enter", "应用润色结果"},
+    {kHelpKey, "R", "修改指令后重新润色"},
+    {kHelpKey, "Esc", "取消"},
+};
+
+static const HelpLine k_help_flomo[] = {
+    {kHelpSection, nullptr, "浮墨笔记"},
+    {kHelpKey, "n", "主界面打开浮墨"},
+    {kHelpBody, nullptr, "登录后可浏览、搜索、编辑、加标签与回顾；Ctrl+F 在编辑器里发送当前内容。"},
+    {kHelpKey, "↑ ↓ / j k", "上下移动"},
+    {kHelpKey, "PgUp / PgDn", "翻页"},
+    {kHelpKey, "Enter", "打开 / 确定"},
+    {kHelpKey, "n / e / d", "新建 / 编辑 / 删除"},
+    {kHelpKey, "p", "置顶 / 取消置顶"},
+    {kHelpKey, "/", "搜索"},
+    {kHelpKey, "t", "标签列表"},
+    {kHelpKey, "y", "今日回顾"},
+    {kHelpKey, "r", "同步 / 相关笔记"},
+    {kHelpKey, "s", "设置"},
+    {kHelpKey, "l / L", "邮箱登录 / Token 登录"},
+    {kHelpKey, "h", "浮墨自己的帮助"},
+    {kHelpKey, "Ctrl+S", "保存"},
+    {kHelpSection, nullptr, "终端"},
+    {kHelpKey, "F10", "终端菜单：返回主菜单 / 设置 / 清屏 / 快捷键"},
+    {kHelpKey, "Shift+↑↓", "回看输出"},
+    {kHelpKey, "PgUp / PgDn", "发给 shell"},
+    {kHelpKey, "Esc", "发给 shell"},
+    {kHelpBody, nullptr, "终端运行真实 PTY 和 shell，支持 256 色与六像素图形（sixel）。"},
+    {kHelpSection, nullptr, "文件管理"},
+    {kHelpKey, "Ctrl+E", "文件编辑时打开文件面板"},
+    {kHelpKey, "a / d / r", "新建 / 删除 / 改名"},
+    {kHelpKey, "Enter", "编辑所选文件"},
+    {kHelpBody, nullptr, "设置→文件管理可启动浏览器访问的网页文件管理器，并可设置访问密码。"},
+};
+
+static const HelpLine k_help_sync[] = {
+    {kHelpSection, nullptr, "WebDAV 同步"},
+    {kHelpBody, nullptr, "主界面按 w 打开同步页；先填写 WebDAV URL、用户名、密码和远程目录。"},
+    {kHelpKey, "Enter", "开始同步"},
+    {kHelpBody, nullptr, "同步会把保存位置下的日记上传到远端目录；冲突以本地为准，操作前先确认内容。"},
+    {kHelpSection, nullptr, "设置"},
+    {kHelpKey, "↑ ↓", "选择设置项"},
+    {kHelpKey, "Enter", "进入 / 切换选项"},
+    {kHelpKey, "Esc", "返回"},
+    {kHelpBody, nullptr,
+     "外观：主题（10 套配色）、界面字号、文字编辑字号、输入法字号、正文字体和粗 / 斜体字体。"},
+    {kHelpBody, nullptr,
+     "写作：工作模式、主页视图、保存位置、模板日记、天气地区、Markdown 渲染、首行缩进、"
+     "历史版本、自动保存、恢复草稿、文字方向、编辑模式。"},
+    {kHelpBody, nullptr,
+     "账号：WebDAV、Deepseek Key、润色提示词、Flomo 邮箱 / 密码 / Token、个人经历与爱好。"},
+    {kHelpBody, nullptr,
+     "设备：背光亮度、WiFi 开关与管理、输入法与模糊音、词库管理、文件管理密码、重新加载。"},
+    {kHelpSection, nullptr, "主题"},
+    {kHelpBody, nullptr,
+     "界面和 Markdown 渲染都跟随主题：黑底白字、白底黑字、高对比、纸质 Sepia、"
+     "Solarized 暗 / 亮、Gruvbox 暗 / 亮、Nord、Dracula。"},
+    {kHelpSection, nullptr, "WiFi"},
+    {kHelpKey, "Tab", "扫描网络 / 已保存网络"},
+    {kHelpKey, "r", "刷新"},
+    {kHelpKey, "Enter", "连接 / 选择"},
+    {kHelpKey, "d", "删除已保存网络"},
+    {kHelpKey, "x", "断开"},
+    {kHelpKey, "c", "重连"},
+};
+
+static const HelpLine k_help_shortcuts[] = {
+    {kHelpSection, nullptr, "全局"},
+    {kHelpKey, "Ctrl+?", "帮助（本页）"},
+    {kHelpKey, "Ctrl+Q", "退出程序"},
+    {kHelpKey, "Ctrl+I", "灵感面板"},
+    {kHelpKey, "Alt+V", "剪贴板历史"},
+    {kHelpKey, "F1-F10", "快捷编辑模式下切换文件"},
+    {kHelpKey, "Esc / q", "返回上一级"},
+    {kHelpSection, nullptr, "编辑器"},
+    {kHelpKey, "Ctrl+S", "保存"},
+    {kHelpKey, "Ctrl+Z / Ctrl+R", "撤销 / 重做"},
+    {kHelpKey, "Ctrl+A / C / X / V", "全选 / 复制 / 剪切 / 粘贴"},
+    {kHelpKey, "Ctrl+/", "查找替换"},
+    {kHelpKey, "Ctrl+T", "折叠 / 展开标题"},
+    {kHelpKey, "Ctrl+M", "Markdown 渲染开关"},
+    {kHelpKey, "Alt+O", "大纲目录"},
+    {kHelpKey, "Ctrl+E", "文件面板"},
+    {kHelpKey, "Ctrl+Y", "版本历史"},
+    {kHelpKey, "Ctrl+O / W", "AI 润色 / 问 AI"},
+    {kHelpKey, "Ctrl+F", "发送到 Flomo"},
+    {kHelpKey, "Ctrl+P", "生成写作提示"},
+    {kHelpKey, "Alt+W", "获取天气"},
+    {kHelpKey, "单击左 Win", "快捷菜单"},
+    {kHelpSection, nullptr, "输入法"},
+    {kHelpKey, "Ctrl+Space", "开关输入法"},
+    {kHelpKey, "Ctrl+Shift", "切换 rime 方案"},
+    {kHelpKey, "Shift+Space", "全角 / 半角"},
+    {kHelpKey, "Ctrl+Shift+F", "简繁切换"},
+    {kHelpKey, "单按左 Shift", "临时英文"},
+    {kHelpKey, "1-9 / 空格", "选候选 / 首选上屏"},
+    {kHelpKey, "- = / Home End", "翻页"},
+    {kHelpKey, "Ctrl+D", "从用户词库删除候选"},
+};
+
+#define HELP_CHAPTER(title, arr) {title, arr, (int)(sizeof(arr) / sizeof((arr)[0]))}
+static const HelpChapter k_help_chapters[] = {
+    HELP_CHAPTER("开始使用", k_help_start),
+    HELP_CHAPTER("主界面", k_help_main),
+    HELP_CHAPTER("编辑器", k_help_editor),
+    HELP_CHAPTER("输入法", k_help_ime),
+    HELP_CHAPTER("浏览与历史", k_help_browse),
+    HELP_CHAPTER("写作计划", k_help_gtd),
+    HELP_CHAPTER("大纲写作", k_help_outline),
+    HELP_CHAPTER("灵感与模板", k_help_inspiration),
+    HELP_CHAPTER("AI 助手", k_help_ai),
+    HELP_CHAPTER("浮墨与终端", k_help_flomo),
+    HELP_CHAPTER("同步与设置", k_help_sync),
+    HELP_CHAPTER("快捷键总表", k_help_shortcuts),
+};
+#undef HELP_CHAPTER
+
+static int g_help_chapter = 0;
+static int g_help_scroll = 0;   // 正文滚动量(像素)
+static int g_help_top = 0;      // 章节列表的窗口起点
+
+static const lv_font_t *help_font() { return g_ui_font ? g_ui_font : LV_FONT_DEFAULT; }
+static int help_header_bottom() { return ui_px(8) + ui_line_h() + ui_px(8); }
+static int help_view_top() { return help_header_bottom() + ui_px(10); }
+static int help_sb_w() { return ui_px(168) + ui_line_h() * 2; }   // 留够 5 个汉字加序号
+static int help_content_x() { return help_sb_w() + ui_px(22); }
+static int help_content_w() { return screen_w() - help_content_x() - ui_px(20); }
+static int help_key_col() { return ui_px(180); }
+static int help_entries_top() { return help_view_top() + ui_line_h() + ui_px(16); }
+static int help_entries_bottom() { return screen_h() - ui_px(10); }   // 没有底部状态栏,直到底边
+
+// 每条的高度按实际文字折行量算,字号调大后滚动范围仍然对得上。
+static int help_entry_h(const HelpLine &ln, int text_w) {
+    int lh = ui_line_h();
+    if(ln.kind == kHelpSection) return lh + ui_px(14);
+    if(ln.kind == kHelpBlank) return ui_px(6);
+    lv_point_t sz {};
+    // 量宽留一点余量:正好卡在行宽边上的折行,label 实际排版会比这里多拆一行,
+    // 超出的那行会压到下一个条目上。
+    int w = text_w - ui_px(8);
+    if(ln.kind == kHelpKey) w = text_w - help_key_col() - ui_px(8);
+    if(w < ui_px(40)) w = ui_px(40);
+    lv_text_get_size(&sz, ln.text ? ln.text : "", help_font(), 0, 0, w, LV_TEXT_FLAG_NONE);
+    int h = sz.y > 0 ? sz.y : lh;
+    return h + (ln.kind == kHelpNote ? ui_px(4) : ui_px(8));
+}
+
 static void render_help() {
     clear_root();
-    static const char *help[] = {
-        "主界面: p提示写作 f自由写作 m模板日记 n浮墨笔记 v查看 w同步WebDAV t写作计划 o大纲 a问ai s设置 Ctrl+Q退出",
-        "通用: hjkl/方向键移动 Enter确认 Esc/q返回 Ctrl+I灵感",
-        "编辑: Ctrl+S保存 Ctrl+Q退出 Ctrl+A全选 Ctrl+C复制 Ctrl+X剪切 Ctrl+V粘贴 Alt+V历史",
-        "编辑: Ctrl+Z撤销 Ctrl+R重做 Ctrl+Y历史 Ctrl+/查找替换 Ctrl+?帮助 单按左Win快捷菜单",
-        "查找: Enter下一处 Ctrl+Enter上一处 Tab切查找/替换 Ctrl+R替换 Ctrl+A全部替换 Esc关闭",
-        "编辑: Ctrl+P生成提示(仅日记模式) Ctrl+O润色(有选区只润色选区) Ctrl+W问AI Ctrl+F发送Flomo",
-        "模板日记: Alt+W获取天气填入{{weather}}；联网时会自动获取",
-        "问AI: Enter发送 Ctrl+J新会话 Ctrl+H会话列表(↑↓选 Enter进入 d删 n新建 Tab切焦点) Ctrl+L清空 Esc关闭",
-        "润色: Shift+方向键/Ctrl+A选文本 Enter应用 R改指令重润色 Esc取消",
-        "编辑: Ctrl+T折叠/展开标题(Markdown渲染开启时) Ctrl+M开关渲染 Alt+O大纲目录",
-        "快捷编辑: F1-F10切换文件 Ctrl+n/p下/上一个 Esc保存并回设置",
-        "文件编辑: Ctrl+E文件面板 a新建 d删除 r改名 Enter编辑",
-        "输入法: Ctrl+Space开关 候选数字直选 空格首选 方向键/无变换/变换/标点翻页",
-        "浏览: t日历筛选 /搜索(Enter全文) Enter查看 e编辑 h历史 d删除 Ctrl+F发送Flomo",
-        "写作计划: 1-5/←→切换视图 a加任务 i子任务 Enter详情 空格切状态 d删除 r重命名",
-        "写作计划: j/k上移下移 h/l提降层级 z/Z折叠 /筛选 c/t情境标签 s摘要 A归档 E导出 n新项目 ?帮助",
-        "大纲: 项目列表a新建 Enter打开；项目内a同级 i子级 Enter状态 d删除 ,/.调整层级",
-        "WiFi: Tab扫描/已保存 r刷新 Enter连接/选择 d删保存 x断开 c重连",
-        "灵感: Ctrl+I进入 a添加 Enter编辑 k关键词 /检索 c复制 d删除 q返回",
-        "词库: 设置→词库管理 a添加 d删除 /检索 Space多选 Tab切换词库",
-        "设置: 主题/字号/字体/保存位置/模板日记/天气地区/WebDAV/输入法/WiFi/Markdown",
-        "Linux版: TTF/OTF优先从 ~/.fonts 加载;文本与文件均为 UTF-8。",
-    };
-    label(g_root, "快捷键帮助", 8, 8, 1008, 32);
-    for(size_t i = 0; i < sizeof(help) / sizeof(help[0]); ++i) label(g_root, help[i], 16, 50 + i * 26, 992, 25);
-    draw_status_bar("帮助");
+    const int nchap = (int)(sizeof(k_help_chapters) / sizeof(k_help_chapters[0]));
+    if(g_help_chapter < 0) g_help_chapter = 0;
+    if(g_help_chapter >= nchap) g_help_chapter = nchap - 1;
+    const int lh = ui_line_h();
+    const int cx = help_content_x();
+    const int text_w = help_content_w();
+
+    // 顶栏:左侧标题(强调色方块 + 标题色文字),右侧操作提示
+    lv_obj_t *bar = box_raw(g_root, ui_px(22), help_header_bottom() - ui_px(22), ui_px(4), lh - ui_px(8));
+    lv_obj_set_style_bg_color(bar, g_theme.accent, 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(bar, 0, 0);
+    lv_obj_set_style_pad_all(bar, 0, 0);
+    lv_obj_t *t = label_raw(g_root, "使用说明", ui_px(34), ui_px(8), LV_SIZE_CONTENT, lh + ui_px(6));
+    lv_obj_set_style_text_color(t, g_theme.heading, 0);
+    lv_obj_t *hint =
+        label_raw(g_root, "←→ 章节   ↑↓ 滚动   PgUp/PgDn 翻页   ? / Esc 退出", 0, ui_px(10),
+                  screen_w() - ui_px(22), lh + ui_px(4));
+    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(hint, g_theme.muted, 0);
+    lv_obj_t *hsep = box_raw(g_root, 0, help_header_bottom(), screen_w(), 1);
+    lv_obj_set_style_bg_color(hsep, g_theme.muted, 0);
+    lv_obj_set_style_bg_opa(hsep, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(hsep, 0, 0);
+    lv_obj_set_style_pad_all(hsep, 0, 0);
+
+    // 左栏:章节列表,选中项反白
+    const int row_h = lh + ui_px(8);
+    int sb_top = help_view_top();
+    int vis = (help_entries_bottom() - sb_top) / row_h;
+    if(vis < 1) vis = 1;
+    if(g_help_chapter < g_help_top) g_help_top = g_help_chapter;
+    if(g_help_chapter >= g_help_top + vis) g_help_top = g_help_chapter - vis + 1;
+    if(g_help_top > nchap - vis) g_help_top = nchap - vis;
+    if(g_help_top < 0) g_help_top = 0;
+    for(int i = g_help_top; i < nchap && i < g_help_top + vis; ++i) {
+        int y = sb_top + (i - g_help_top) * row_h;
+        // 序号和标题分两个标签:一个标签里换行会把「灵感与模板」拆成两行。
+        const bool sel = i == g_help_chapter;
+        std::string num = std::to_string(i + 1);
+        int tx = ui_px(14);
+        if(sel) {
+            lv_obj_t *b = box_raw(g_root, ui_px(8), y + ui_px(2), help_sb_w() - ui_px(16),
+                                  row_h - ui_px(6), true);
+            lv_obj_set_style_pad_all(b, 0, 0);
+            tx = ui_px(10);
+        }
+        lv_obj_t *nl = label_raw(g_root, num, ui_px(8) + tx, y + ui_px(3), ui_px(30), row_h);
+        lv_label_set_long_mode(nl, LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(nl, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_color(nl, sel ? g_theme.bg : g_theme.muted, 0);
+        lv_obj_t *l = label_raw(g_root, k_help_chapters[i].title, ui_px(8) + tx + ui_px(40),
+                                y + ui_px(3), help_sb_w() - tx - ui_px(62), row_h);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_color(l, sel ? g_theme.bg : g_theme.fg, 0);
+    }
+    lv_obj_t *vsep = box_raw(g_root, help_sb_w(), sb_top, 1, help_entries_bottom() - sb_top);
+    lv_obj_set_style_bg_color(vsep, g_theme.muted, 0);
+    lv_obj_set_style_bg_opa(vsep, LV_OPA_50, 0);
+    lv_obj_set_style_border_width(vsep, 0, 0);
+    lv_obj_set_style_pad_all(vsep, 0, 0);
+
+    // 右栏:章节标题固定,条目按滚动量绘制
+    const HelpChapter &ch = k_help_chapters[g_help_chapter];
+    lv_obj_t *ct = label_raw(g_root, ch.title, cx, help_view_top(), text_w, lh + ui_px(6));
+    lv_obj_set_style_text_color(ct, g_theme.heading, 0);
+    lv_obj_t *cnt = label_raw(g_root, "第 " + std::to_string(g_help_chapter + 1) + " / " +
+                                             std::to_string(nchap) + " 章",
+                              cx, help_view_top(), text_w, lh + ui_px(6));
+    lv_obj_set_style_text_align(cnt, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(cnt, g_theme.muted, 0);
+    lv_obj_t *ul = box_raw(g_root, cx, help_view_top() + lh + ui_px(6), ui_px(56), 2);
+    lv_obj_set_style_bg_color(ul, g_theme.accent, 0);
+    lv_obj_set_style_bg_opa(ul, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(ul, 0, 0);
+    lv_obj_set_style_pad_all(ul, 0, 0);
+
+    const int top = help_entries_top();
+    const int bottom = help_entries_bottom();
+    const int view_h = bottom - top;
+    int total = 0;
+    for(int i = 0; i < ch.count; ++i) total += help_entry_h(ch.lines[i], text_w);
+    if(g_help_scroll > total - view_h) g_help_scroll = total - view_h;
+    if(g_help_scroll < 0) g_help_scroll = 0;
+
+    // 正文放进裁剪容器:滚动到一半的条目只露出视窗内的部分,不会画到上方
+    // 标题栏和章节标题上。容器本身透明、无边框、无滚动条。
+    lv_obj_t *pane = lv_obj_create(g_root);
+    lv_obj_set_pos(pane, cx, top);
+    lv_obj_set_size(pane, text_w, view_h);
+    lv_obj_set_style_bg_opa(pane, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(pane, 0, 0);
+    lv_obj_set_style_radius(pane, 0, 0);
+    lv_obj_set_style_pad_all(pane, 0, 0);
+    lv_obj_remove_flag(pane, LV_OBJ_FLAG_SCROLLABLE);
+
+    int y = -g_help_scroll;
+    for(int i = 0; i < ch.count; ++i) {
+        const HelpLine &ln = ch.lines[i];
+        int h = help_entry_h(ln, text_w);
+        if(y + h > 0 && y < view_h) {
+            if(ln.kind == kHelpSection) {
+                lv_obj_t *mk = box_raw(pane, 0, y + ui_px(6), ui_px(4), lh - ui_px(12));
+                lv_obj_set_style_bg_color(mk, g_theme.accent, 0);
+                lv_obj_set_style_bg_opa(mk, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_width(mk, 0, 0);
+                lv_obj_set_style_pad_all(mk, 0, 0);
+                lv_obj_t *s = label_raw(pane, ln.text, ui_px(12), y, text_w - ui_px(12),
+                                        lh + ui_px(6));
+                lv_obj_set_style_text_color(s, g_theme.heading, 0);
+            } else if(ln.kind == kHelpKey) {
+                lv_obj_t *k =
+                    label_raw(pane, ln.key ? ln.key : "", 0, y, help_key_col() - ui_px(10), lh);
+                lv_label_set_long_mode(k, LV_LABEL_LONG_CLIP);
+                lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_RIGHT, 0);
+                lv_obj_set_style_text_color(k, g_theme.accent, 0);
+                lv_obj_t *d = label_raw(pane, ln.text ? ln.text : "", help_key_col(), y,
+                                        text_w - help_key_col(), h - ui_px(4));
+                lv_obj_set_style_text_color(d, g_theme.fg, 0);
+            } else if(ln.kind == kHelpNote) {
+                lv_obj_t *n = label_raw(pane, ln.text ? ln.text : "", 0, y, text_w, h - ui_px(2));
+                lv_obj_set_style_text_color(n, g_theme.muted, 0);
+            } else if(ln.kind == kHelpBody) {
+                label_raw(pane, ln.text ? ln.text : "", 0, y, text_w, h - ui_px(4));
+            }
+        }
+        y += h;
+    }
 }
 
 static void render() {
@@ -5317,6 +5840,42 @@ static void render() {
     // 退出框不属于任何一屏的渲染函数,clear_root 会把它抹掉,所以在这里补画一次。
     if(g_quit_asking) draw_quit_confirm();
     if(g_bl_osd_until) draw_backlight_osd();
+}
+
+static void handle_help(int key) {
+    const int nchap = (int)(sizeof(k_help_chapters) / sizeof(k_help_chapters[0]));
+    const int lh = ui_line_h();
+    int page = help_entries_bottom() - help_entries_top() - lh;
+    if(page < lh) page = lh;
+    bool redraw = true;
+    if(key == 27 || key == 'q' || key == 'Q' || key == KEY_HELP) {
+        goto_screen(g_prev_screen);
+        return;
+    } else if(key == KEY_LEFT || key == 'h') {
+        g_help_chapter = (g_help_chapter + nchap - 1) % nchap;
+        g_help_scroll = 0;
+    } else if(key == KEY_RIGHT || key == 'l') {
+        g_help_chapter = (g_help_chapter + 1) % nchap;
+        g_help_scroll = 0;
+    } else if(key == KEY_UP || key == 'k') {
+        g_help_scroll -= lh;
+    } else if(key == KEY_DOWN || key == 'j') {
+        g_help_scroll += lh;
+    } else if(key == KEY_PAGE_UP) {
+        g_help_scroll -= page;
+    } else if(key == KEY_PAGE_DOWN) {
+        g_help_scroll += page;
+    } else if(key == KEY_HOME) {
+        g_help_scroll = 0;
+    } else if(key == KEY_END) {
+        g_help_scroll = 1 << 30;   // 渲染时按正文总高度夹紧
+    } else if(key >= '1' && key <= '9' && key - '1' < nchap) {
+        g_help_chapter = key - '1';
+        g_help_scroll = 0;
+    } else {
+        redraw = false;
+    }
+    if(redraw) render();
 }
 
 static void goto_screen(Screen s) {
@@ -12034,7 +12593,7 @@ static void handle_key(int key) {
     }
     if(g_screen == Screen::AiChat) { ai_chat_key(key); return; }
     if(key == KEY_HELP && g_screen != Screen::Editor) { g_screen = g_screen == Screen::Help ? g_prev_screen : Screen::Help; render(); return; }
-    if(g_screen == Screen::Help) { if(key == KEY_HELP || key == 'q' || key == 27) goto_screen(g_prev_screen); return; }
+    if(g_screen == Screen::Help) { handle_help(key); return; }
     if(key == KEY_CTRL_I) { goto_screen(Screen::Inspiration); return; }
     switch(g_screen) {
     case Screen::Main: handle_main(key); break;
