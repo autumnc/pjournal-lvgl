@@ -48,8 +48,7 @@ public:
     int rows() const { return _rows; }
     int cell_w() const { return _cell_w; }
     int cell_h() const { return _cell_h; }
-    // 候选条贴底时要占的高度。别的浮层(小智)钉在底边上时把这一段让出来,才不压
-    // 住候选字。
+    // 候选条当前占的高度(按内容算)。别的浮层钉在底边上时让出这一段,才不压住候选字。
     int ime_reserve() const { return _ime_h; }
 
     // 把这一轮变脏的行(以及光标挪动前后的两格)标成需要重绘。调用方随后
@@ -77,7 +76,8 @@ private:
     bool measure(const lv_font_t *font, int &cell_w, int &cell_h, int &cols, int &rows) const;
     // 给这一段的属性挑字体。粗+斜体同时出现时用粗体那一份(见 README)。
     const lv_font_t *font_for(uint8_t attr) const;
-    // 候选条的竖位置。默认贴底,压住光标行时改成贴光标行上沿(见 .cpp)。
+    // 候选条跟着终端光标摆:默认在光标行下方,放不下就翻到上方;光标不可见
+    // (回看/被应用隐藏)时退回画布底部居中(见 .cpp)。
     void place_ime_bar();
 
     lv_obj_t *_canvas = nullptr;
@@ -105,8 +105,10 @@ private:
     bool _text_blink_on = true;
     uint32_t _text_blink_at = 0;
     bool _ime_on = false;
-    int _ime_h = 0;    // 候选条的高度(照 ui 字号算的),place_ime_bar 要用
-    int _ime_top = -1; // 上次摆放的顶边(画布坐标);-1 = 还没摆过
+    int _ime_w = 0;    // 候选条按内容算出来的宽高
+    int _ime_h = 0;
+    int _ime_px = -1;  // 上次摆放的位置(父对象坐标);-1 = 还没摆过
+    int _ime_py = -1;
     uint32_t _blink_at = 0;
     uint32_t _osd_hide_at = 0;
 };

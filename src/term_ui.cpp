@@ -3,6 +3,8 @@
 #include "term_theme.h"
 #include "term_vt.h"
 
+#include <src/misc/lv_text.h>
+
 #include <algorithm>
 
 namespace term {
@@ -163,11 +165,12 @@ bool TermUi::create(lv_obj_t *parent, const lv_font_t *font, const lv_font_t *ui
     lv_obj_add_event_cb(_canvas, draw_cb, LV_EVENT_DRAW_MAIN, this);
 
     const int ui_h = (int)lv_font_get_line_height(_ui_font);
+    _ime_w = w;
     _ime_h = 2 * ui_h + 20;
 
-    // 候选条:一条浮层,只在组字时出现(竖位置由 place_ime_bar 每轮定)。
+    // 候选条:一条浮层,只在组字时出现(宽高按内容定,位置由 place_ime_bar 每轮定)。
     _ime_bar = lv_obj_create(parent);
-    lv_obj_set_size(_ime_bar, w, _ime_h);
+    lv_obj_set_size(_ime_bar, _ime_w, _ime_h);
     lv_obj_set_style_radius(_ime_bar, 0, 0);
     lv_obj_set_style_border_width(_ime_bar, 0, 0);
     lv_obj_set_style_pad_all(_ime_bar, 8, 0);
@@ -229,9 +232,11 @@ bool TermUi::set_fonts(const lv_font_t *font, const lv_font_t *ui_font, const lv
     // 浮层的字号也跟着换,高度是照它算的。
     const int ui_h = (int)lv_font_get_line_height(_ui_font);
     if(_ime_bar) {
+        _ime_w = _w;
         _ime_h = 2 * ui_h + 20;
-        _ime_top = -1;  // 格高和条高都变了,摆放位置作废
-        lv_obj_set_size(_ime_bar, _w, _ime_h);
+        _ime_px = -1;  // 格高和字号都变了,摆放位置作废
+        _ime_py = -1;
+        lv_obj_set_size(_ime_bar, _ime_w, _ime_h);
         lv_obj_set_style_text_font(_ime_label, _ui_font, 0);
         lv_obj_set_width(_ime_label, _w - 16);
     }
@@ -593,18 +598,30 @@ void TermUi::set_status(const std::string &text, bool on) {
     lv_obj_remove_flag(_status, LV_OBJ_FLAG_HIDDEN);
 }
 
-// 光标戳在屏幕底部时,贴底的候选条会把正在打的那一行整个盖住 —— 看不到自己
-// 组的是什么字。所以只在条和光标行不重叠时才贴底,一旦压上就改成贴着光标行
-// 的上沿摆,让候选条始终挨着打字的地方。条高固定,只跟光标所在行有关。
+// 候选条跟着终端光标走:默认摆在光标格正下方,下面放不下就翻到光标格上方,
+// 再夹回画布范围内。光标不可见(回看历史或被应用隐藏)时退回底部居中。
 void TermUi::place_ime_bar() {
-    if(!_ime_bar || !_vt || _ime_h <= 0) return;
-    int top = _h - _ime_h;                               // 默认:贴底
-    const int cur_top = _vt->cursor_y() * _cell_h;
-    if(cur_top + _cell_h > top) top = cur_top - _ime_h;  // 撞上光标行,挪到它正上方
-    if(top < 0) top = 0;                                 // 连上面也放不下就顶到屏幕顶
-    if(top == _ime_top) return;                          // 没挪动就别白标一次脏
-    _ime_top = top;
-    lv_obj_align(_ime_bar, LV_ALIGN_TOP_MID, 0, _y + top);
+    if(!_ime_bar || !_vt || _ime_h <= 0 || _ime_w <= 0) return;
+    int x, y;
+    if(!_vt->cursor_visible()) {
+        x = _x + (_w - _ime_w) / 2;
+        y = _y + _h - _ime_h;
+    } else {
+        const int cur_x = _x + _vt->cursor_x() * _cell_w;
+        const int cur_y = _y + _vt->cursor_y() * _cell_h;
+        x = cur_x;
+        y = cur_y + _cell_h;
+        if(y + _ime_h > _y + _h) y = cur_y - _ime_h;  // 下面放不下就翻到上方
+    }
+    // 夹回画布内:光标靠右时框往左收,靠底时往上收。
+    if(x + _ime_w > _x + _w) x = _x + _w - _ime_w;
+    if(x < _x) x = _x;
+    if(y + _ime_h > _y + _h) y = _y + _h - _ime_h;
+    if(y < _y) y = _y;
+    if(x == _ime_px && y == _ime_py) return;  // 没挪动就别白标一次脏
+    _ime_px = x;
+    _ime_py = y;
+    lv_obj_set_pos(_ime_bar, x, y);
 }
 
 void TermUi::set_ime(const std::string &preedit, const std::vector<std::string> &cands,
@@ -640,6 +657,22 @@ void TermUi::set_ime(const std::string &preedit, const std::vector<std::string> 
         _ime_on = true;
         lv_obj_remove_flag(_ime_bar, LV_OBJ_FLAG_HIDDEN);
     }
+    // 框按内容收缩:量出这段文字的实际尺寸(超宽时按 max_text_w 折行),四周留 8px。
+    const int pad = 8;
+    const int max_text_w = std::max(1, _w - 16 - pad * 2);
+    lv_point_t sz{};
+    lv_text_get_size(&sz, s.c_str(), _ui_font, 0, 4, max_text_w, LV_TEXT_FLAG_NONE);
+    int box_w = (int)sz.x + pad * 2;
+    const int box_h = (int)sz.y + pad * 2;
+    if(box_w < 80) box_w = 80;
+    if(box_w > _w) box_w = _w;
+    _ime_w = box_w;
+    _ime_h = box_h;
+    lv_obj_set_size(_ime_bar, _ime_w, _ime_h);
+    lv_obj_set_width(_ime_label, std::max(1, _ime_w - pad * 2));
+    lv_obj_align(_ime_label, LV_ALIGN_LEFT_MID, 0, 0);
+    _ime_px = -1;
+    _ime_py = -1;
     place_ime_bar();
 }
 
