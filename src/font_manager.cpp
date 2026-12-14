@@ -208,6 +208,56 @@ std::string FontManager::pick_symbol(const std::string &primary) const {
     return best;
 }
 
+// rime-ice 的 vf 符号表里有大量传统符号块:emoji 字体只收编了其中一部分,其余
+// (杂项符号、麻将象棋、乐谱、扩展拉丁/箭头、CJK 兼容区)以前设备上没有字体,候选条
+// 和正文就成片豆腐。每档用几个只有该档字体才认的探针去挑,挑到才挂;字体没装就跳过。
+struct ProbeSet {
+    const uint32_t *cp;
+    size_t count;
+    int min_hits;
+};
+
+static const uint32_t kProbeMisc[] = {0x269D, 0x26E3, 0x26E8, 0x26FB};    // ⚝ ⛣ ⛨ ⛻
+static const uint32_t kProbeSmp[] = {0x1F000, 0x1F004, 0x2654, 0x265A};   // 🀀 🀄 ♔ ♚
+static const uint32_t kProbeMusic[] = {0x1D11E, 0x1D122, 0x266D};         // 𝄞 𝄢 ♭
+static const uint32_t kProbeLatin[] = {0x1E00, 0x0251, 0x0276, 0x21E0};   // Ḁ ɑ ɶ ⇠
+static const uint32_t kProbeLatin2[] = {0x1D89, 0x1D92, 0x1D8D, 0xA75B};  // ᶉ ᶒ ᶍ ꝛ
+static const uint32_t kProbeCjkCompat[] = {
+    0x32C0, 0x33E0, 0x3358, 0x3380, 0x3131, 0xFF66, 0x3105, 0x31C0,      // ㋀ ㏠ ㍘ ㎀ ㄱ ｦ ㄅ ㇀
+};
+static const ProbeSet k_extra_probes[] = {
+    {kProbeMisc, sizeof kProbeMisc / sizeof *kProbeMisc, 3},
+    {kProbeSmp, sizeof kProbeSmp / sizeof *kProbeSmp, 3},
+    {kProbeMusic, sizeof kProbeMusic / sizeof *kProbeMusic, 3},
+    {kProbeLatin, sizeof kProbeLatin / sizeof *kProbeLatin, 4},
+    {kProbeLatin2, sizeof kProbeLatin2 / sizeof *kProbeLatin2, 4},
+    {kProbeCjkCompat, sizeof kProbeCjkCompat / sizeof *kProbeCjkCompat, 7},
+};
+
+static std::string pick_probe_font(const std::vector<FontInfo> &fonts,
+                                   const std::vector<std::string> &chain,
+                                   const std::string &primary, const ProbeSet &set) {
+    std::string best;
+    int best_hits = 0;
+    long best_size = 0;
+    for(const auto &f : fonts) {
+        if(f.path == primary) continue;
+        bool used = false;
+        for(const auto &p : chain) used = used || p == f.path;
+        if(used) continue;
+        int hits = face_cover_count(f.path, set.cp, set.count);
+        if(hits < set.min_hits) continue;
+        struct stat st {};
+        long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+        if(best.empty() || hits > best_hits || (hits == best_hits && size < best_size)) {
+            best = f.path;
+            best_hits = hits;
+            best_size = size;
+        }
+    }
+    return best;
+}
+
 // 回退链按「先补生僻字、后补符号、再彩色 emoji、最后单色 emoji」排。每一级
 // 挑不到就少挂一跳,全挑不到返回空链,create() 就一个 fallback 也不挂。
 std::vector<std::string> FontManager::pick_fallbacks(const std::string &primary) const {
@@ -230,6 +280,12 @@ std::vector<std::string> FontManager::pick_fallbacks(const std::string &primary)
         bool used = false;
         for(const auto &p : chain) used = used || p == emo_mono;
         if(!used) chain.push_back(emo_mono);
+    }
+    // 扩展符号字体排在 emoji 之后:emoji 已经能画的(彩色/单色)保持原样,这里只补
+    // 前面所有字体都不认的码位,不改变现有渲染。
+    for(const auto &ps : k_extra_probes) {
+        std::string extra = pick_probe_font(fonts_, chain, primary, ps);
+        if(!extra.empty()) chain.push_back(extra);
     }
     return chain;
 }
