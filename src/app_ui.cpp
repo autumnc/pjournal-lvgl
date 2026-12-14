@@ -5286,15 +5286,19 @@ static const HelpLine k_help_keymap[] = {
      "本来的日文名称，列出它在这台机器上的作用。"},
     {kHelpSection, nullptr, "自定义映射"},
     {kHelpKey, "menu", "打开快捷菜单（等同于单击左 Win，不再触发 PageUp）"},
-    {kHelpKey, "無変換", "Home：光标到行首，列表跳到第一项"},
-    {kHelpKey, "変換", "End：光标到行尾，列表跳到最后一项"},
+    {kHelpKey, "無変換", "Home：光标到行首，列表跳到第一项，输入法组字时上一页候选"},
+    {kHelpKey, "変換", "End：光标到行尾，列表跳到最后一项，输入法组字时下一页候选"},
     {kHelpKey, "ひらがな", "PageDown：向下翻一页（ひらがな／カタカナ键，位于 変換 右侧）"},
+    {kHelpKey, "半角/全角", "F11：在终端中作为 tmux 的 prefix 键"},
     {kHelpSection, nullptr, "PageUp"},
     {kHelpKey, "Ctrl+PageDown", "PageUp：向上翻一页"},
     {kHelpNote, nullptr,
      "menu 键在系统里仍然是左 Win，所以快捷菜单的「单击左 Win」就是按 menu。"},
     {kHelpNote, nullptr,
      "PageUp 改由 Ctrl+PageDown 触发，避免翻页和快捷菜单同时发生。"},
+    {kHelpSection, nullptr, "电源与休眠"},
+    {kHelpKey, "电源键", "正常关机"},
+    {kHelpKey, "合盖", "进入 warp 休眠"},
 };
 
 static const HelpLine k_help_start[] = {
@@ -5656,7 +5660,7 @@ static const HelpLine k_help_shortcuts[] = {
 
 #define HELP_CHAPTER(title, arr) {title, arr, (int)(sizeof(arr) / sizeof((arr)[0]))}
 static const HelpChapter k_help_chapters[] = {
-    HELP_CHAPTER("按键映射说明", k_help_keymap),
+    HELP_CHAPTER("按键映射", k_help_keymap),
     HELP_CHAPTER("开始使用", k_help_start),
     HELP_CHAPTER("主界面", k_help_main),
     HELP_CHAPTER("编辑器", k_help_editor),
@@ -5682,7 +5686,7 @@ static int help_view_top() { return help_header_bottom() + ui_px(10); }
 static int help_sb_w() { return ui_px(168) + ui_line_h() * 2; }   // 留够 5 个汉字加序号
 static int help_content_x() { return help_sb_w() + ui_px(22); }
 static int help_content_w() { return screen_w() - help_content_x() - ui_px(20); }
-static int help_key_col() { return ui_px(180); }
+static int help_key_col() { return ui_px(210); }   // 放得下 Ctrl+PageDown 不裁字
 static int help_entries_top() { return help_view_top() + ui_line_h() + ui_px(16); }
 static int help_entries_bottom() { return screen_h() - ui_px(10); }   // 没有底部状态栏,直到底边
 
