@@ -5280,6 +5280,23 @@ struct HelpChapter {
     int count;
 };
 
+static const HelpLine k_help_keymap[] = {
+    {kHelpBody, nullptr,
+     "这台机器的键盘是日文配列，部分按键在控制台键表里做了自定义映射。下面按按键"
+     "本来的日文名称，列出它在这台机器上的作用。"},
+    {kHelpSection, nullptr, "自定义映射"},
+    {kHelpKey, "menu", "打开快捷菜单（等同于单击左 Win，不再触发 PageUp）"},
+    {kHelpKey, "無変換", "Home：光标到行首，列表跳到第一项"},
+    {kHelpKey, "変換", "End：光标到行尾，列表跳到最后一项"},
+    {kHelpKey, "ひらがな", "PageDown：向下翻一页（ひらがな／カタカナ键，位于 変換 右侧）"},
+    {kHelpSection, nullptr, "PageUp"},
+    {kHelpKey, "Ctrl+PageDown", "PageUp：向上翻一页"},
+    {kHelpNote, nullptr,
+     "menu 键在系统里仍然是左 Win，所以快捷菜单的「单击左 Win」就是按 menu。"},
+    {kHelpNote, nullptr,
+     "PageUp 改由 Ctrl+PageDown 触发，避免翻页和快捷菜单同时发生。"},
+};
+
 static const HelpLine k_help_start[] = {
     {kHelpBody, nullptr,
      "pjournal-lvgl 是运行在 Linux 帧缓冲上的个人日记工具：写作、任务管理、大纲、灵感、"
@@ -5639,6 +5656,7 @@ static const HelpLine k_help_shortcuts[] = {
 
 #define HELP_CHAPTER(title, arr) {title, arr, (int)(sizeof(arr) / sizeof((arr)[0]))}
 static const HelpChapter k_help_chapters[] = {
+    HELP_CHAPTER("按键映射说明", k_help_keymap),
     HELP_CHAPTER("开始使用", k_help_start),
     HELP_CHAPTER("主界面", k_help_main),
     HELP_CHAPTER("编辑器", k_help_editor),
