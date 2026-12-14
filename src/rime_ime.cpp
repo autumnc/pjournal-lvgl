@@ -220,7 +220,10 @@ void RimeIme::refresh() {
         _schema = status.schema_id ? status.schema_id : "";
         _schema_name = status.schema_name ? status.schema_name : "";
         _fullwidth = status.is_full_shape != 0;
-        _trad = status.is_traditional != 0;
+        // RimeStatus.is_traditional 查的是旧开关名 "traditional",雾凇用的是
+        // "traditionalization",所以直接问方案里的那个开关,别信 status。
+        _trad = (_api->get_option ? _api->get_option(_session, "traditionalization")
+                                  : status.is_traditional) != 0;
         _english = status.is_ascii_mode != 0;
         _api->free_status(&status);
     }
@@ -306,7 +309,9 @@ void RimeIme::toggle_fullwidth() {
 
 void RimeIme::toggle_trad() {
     if(!_session) return;
-    _api->set_option(_session, "traditionalization", _trad ? False : True);
+    const Bool cur = _api->get_option ? _api->get_option(_session, "traditionalization")
+                                      : (_trad ? True : False);
+    _api->set_option(_session, "traditionalization", cur ? False : True);
     refresh();
 }
 
