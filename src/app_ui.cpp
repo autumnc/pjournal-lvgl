@@ -12672,19 +12672,17 @@ static bool fb_blank_set(bool blank) {
 }
 
 static void idle_wake() {
-    bool changed = false;
     if(g_idle_screen_off) {
+        // FBIOBLANK 只停/恢复 LCD 输出,帧缓冲里的画面还在,不用全屏重绘。
+        // 重绘会在背光亮起后分条带写回 fb,armv7 上能看到一闪。
         fb_blank_set(false);
         g_idle_screen_off = false;
-        changed = true;
     }
     if(g_idle_saved_pct > 0) {
         const int pct = g_idle_saved_pct;
         g_idle_saved_pct = 0;
         backlight_set_percent(pct);
-        changed = true;
     }
-    if(changed) lv_obj_invalidate(lv_screen_active());
 }
 
 static void idle_note_input() {
