@@ -133,7 +133,19 @@ bool RimeIme::ensure_session() {
     if(!_session) return false;
     _api->set_option(_session, "ascii_mode", _english ? True : False);
     refresh();
+    warm_engine();
     return true;
+}
+
+// 方案的表是第一次真正 process_key 时才装进引擎的,弱 CPU 上要一百多毫秒。
+// 先空打一个字母再把组字清掉,把这段一次性开销从「用户按下的第一个键」挪到
+// 会话建立的时候;没有上屏就没有用户词库写入。
+void RimeIme::warm_engine() {
+    if(!_session) return;
+    send_key((uint32_t)'a', 0);
+    _pending_commit.clear();
+    _api->clear_composition(_session);
+    refresh();
 }
 
 bool RimeIme::begin() {
@@ -338,6 +350,7 @@ bool RimeIme::switch_schema() {
     if(ok) {
         _api->clear_composition(_session);
         refresh();
+        warm_engine();
     }
     return ok;
 }

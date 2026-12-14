@@ -63,6 +63,7 @@ private:
     bool ensure_session();
     bool send_key(uint32_t sym, uint32_t state);
     void refresh();
+    void warm_engine();
     void rebuild_visible();
     void prev_page();
     void next_page();

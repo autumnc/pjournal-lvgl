@@ -679,11 +679,23 @@ static void md_render_readonly(const std::string &text, int content_w, int line_
 // 依旧是唯一数据源,这一层只负责按「格」重排并自绘光标/选区/参考线。
 static lv_obj_t *g_vt_view = nullptr;
 static lv_obj_t *g_vt_caret = nullptr;
+// 参考线预渲染成一张 A8 图垫在字下面;逐帧逐个 1px 矩形画会把一次重绘撑到两三千个
+// draw task(实测单帧 180ms),按键就明显跟不上。
+static lv_obj_t *g_vt_guides = nullptr;
+static uint8_t *g_vt_guide_buf = nullptr;
+static int g_vt_guide_w = 0, g_vt_guide_h = 0, g_vt_guide_col = 0, g_vt_guide_style = -1;
+static lv_color_t g_vt_guide_color {};
 static std::vector<lv_obj_t *> g_vt_cols;   // 每列一个标签(字符以 \n 竖排)
 static std::vector<lv_obj_t *> g_vt_marks;  // 选区高亮块(池化复用)
 static std::vector<lv_obj_t *> g_vt_cells;  // 带样式的列改用逐格标签
 static std::vector<lv_obj_t *> g_vt_prompt_cols;  // 竖排提示词自己的列标签
+// 上一次写进每个标签的文字。lv_label_set_text 每次都整段重新量宽并让整块失效,
+// 内容没变的列/格跳过它,重绘就只落在真正动过的列上。
+static std::vector<std::string> g_vt_col_txt;
+static std::vector<std::string> g_vt_cell_txt;
+static std::vector<std::string> g_vt_prompt_txt;
 static int g_ed_sel_anchor = -1;            // 编辑器选区锚点(字节),-1 = 无选区;横排/竖排共用
+static bool g_ed_text_dirty = true;         // 正文自上次重排后改过字
 static int g_vt_scroll = 0;                 // 首列列号
 static VerticalLayoutMetrics g_vt_m;        // 当前排版度量
 static VerticalData g_vt_data;              // 上一帧的格数据(导航复用)
@@ -884,6 +896,8 @@ static void editor_md_refresh();
 static void editor_md_create(int x, int y, int w, int h, int content_w);
 static void editor_record_undo();
 static void editor_vt_refresh();
+static void vt_guides_release();
+static void obj_show(lv_obj_t *o);
 static void editor_vt_create(int x, int y, int w, int h);
 static bool editor_vertical();
 static void editor_sel_style_plain();
@@ -2332,6 +2346,7 @@ static void clear_root() {
     g_viewer_line_y.clear();
     g_vt_view = nullptr;
     g_vt_caret = nullptr;
+    vt_guides_release();
     g_editor_exit_dlg = nullptr;
     g_quit_dlg = nullptr;
     g_quit_asking = false;
@@ -2342,6 +2357,9 @@ static void clear_root() {
     g_vt_marks.clear();
     g_vt_cells.clear();
     g_vt_prompt_cols.clear();
+    g_vt_col_txt.clear();
+    g_vt_cell_txt.clear();
+    g_vt_prompt_txt.clear();
     g_vt_box_rects.clear();
     g_vt_deco_rects.clear();
     g_ed_sel_anchor = -1;
@@ -2562,7 +2580,12 @@ static std::string editor_right_text() {
 
 static void refresh_ime_status() {
     if(g_screen != Screen::Editor || !g_status_right) return;
-    lv_label_set_text(g_status_right, editor_right_text().c_str());
+    // 组字时每键都会走到这里,但输入法状态几分钟才变一次;文本没变就别碰标签
+    // —— lv_label_set_text 会无条件把整条状态栏(约 1021x45)标脏重画。
+    std::string s = editor_right_text();
+    const char *cur = lv_label_get_text(g_status_right);
+    if(cur && s == cur) return;
+    lv_label_set_text(g_status_right, s.c_str());
 }
 
 // 横排候选框:上行编码、中间分隔线、下行候选。分页固定 5 个交给后端,这里不再回喂
@@ -2608,8 +2631,8 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
 }
 
 // 竖排:正文是一列列竖着的字,候选条排在光标那一列旁边竖着铺开,一行一个候选。
-// 分页固定 9 个,框体高度也就按满页 9 行定死,候选不够一页也不缩;整块在竖直方向
-// 固定居中,不跟着光标上下跑——否则每敲一个字框就跳一下,反而看不清候选。
+// 框顶按满页 9 行的高度在竖直方向固定居中,不跟着光标上下跑——否则每敲一个字框
+// 就跳一下,反而看不清候选;框高则按实际候选数缩底边,rime 每页 5 个就只画 5 行。
 static void ime_bar_layout_vertical() {
     const lv_font_t *f = ime_font();
     int lh = ime_line_h();
@@ -2648,19 +2671,24 @@ static void ime_bar_layout_vertical() {
     int box_w = wmax + kImePad * 2 + 2;
     if(box_w < 120) box_w = 120;
     if(box_w > 320) box_w = 320;
-    int box_h = ime_bar_h(kRows * row_h);
+    // 框高按这次真正拿到的候选数定。rime 的分页是方案里定死的(雾凇 5 个),
+    // 按满页 9 行留空会每键白画四行空框;定位仍按满页高度算,候选少时只缩底边,
+    // 框顶不跟着上下跳。
+    int rows = c.empty() ? 1 : (int)c.size();
+    int full_h = ime_bar_h(kRows * row_h);
+    int box_h = ime_bar_h(rows * row_h);
     int x = caret_on ? cc.x1 - box_w - 6 : va.x1 + 6;  // 左右仍贴着光标那一列
     if(x < 8) x = (caret_on ? cc.x2 + 6 : va.x1 + 6);
     int right_edge = screen_w() - 8;
     if(x + box_w > right_edge) x = right_edge - box_w;
     if(x < 8) x = 8;
-    int y = va.y1 + (va.y2 - va.y1 + 1 - box_h) / 2;
-    if(y + box_h > chrome_bottom()) y = chrome_bottom() - box_h;
+    int y = va.y1 + (va.y2 - va.y1 + 1 - full_h) / 2;
+    if(y + full_h > chrome_bottom()) y = chrome_bottom() - full_h;
     if(y < 8) y = 8;
 
     lv_label_set_text(g_ime_head, head.c_str());
     lv_label_set_text(g_ime_cands, s.c_str());
-    ime_bar_place(box_w - kImePad * 2 - 2, kRows * row_h, row_h - lh);
+    ime_bar_place(box_w - kImePad * 2 - 2, rows * row_h, row_h - lh);
     lv_obj_set_pos(g_ime_bar, x, y);
     lv_obj_set_size(g_ime_bar, box_w, box_h);
 }
@@ -3059,6 +3087,10 @@ static void quit_confirm_key(int key) {
     }
 }
 
+// 正文只在真正增删/替换时发 VALUE_CHANGED。竖排每键整篇重排很贵,靠这个脏位
+// 让组字、翻页、选候选这些没动字的按键不再白重排一遍。
+static void editor_text_changed_cb(lv_event_t *) { g_ed_text_dirty = true; }
+
 static void render_editor() {
     clear_root();
     int editor_y = ui_px(8);
@@ -3081,6 +3113,7 @@ static void render_editor() {
     lv_obj_set_style_pad_all(g_editor, 0, 0);
     lv_textarea_set_one_line(g_editor, false);
     lv_textarea_set_cursor_click_pos(g_editor, true);
+    lv_obj_add_event_cb(g_editor, editor_text_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     std::string initial;
     if(!g_file_edit_path.empty()) initial = read_whole_file(g_file_edit_path);
     if(!g_ol.editPath.empty()) initial = outline_read_file(g_ol.editPath);
@@ -3139,11 +3172,17 @@ static void render_editor() {
     } else {
         editor_sel_style_plain();
     }
+    // 刚才的初始渲染已经把正文排好了,后面按键按脏位判断即可。
+    g_ed_text_dirty = false;
     create_ime_bar();
     update_ime_bar();
     draw_status_bar(!g_recovery_meta.empty() ? ("已恢复草稿  " + editor_status_text()) : editor_status_text(),
                     false, editor_right_text());
     draw_file_panel();
+    // 候选条建好之后状态栏等兄弟节点又压了上来,这里趁本帧整屏重绘把它提回最上层。
+    // 留到首次组字才 move 的话,lv_obj_move_to_index() 会把父对象(整屏)标脏,
+    // 白白多画一整屏。
+    if(g_ime_bar) lv_obj_move_foreground(g_ime_bar);
     // 重新载入的正文就是"干净"的基准,之后的改动才算未保存
     editor_mark_clean();
     if(g_editor_exit_asking) draw_editor_exit_confirm();
@@ -8305,7 +8344,7 @@ static void focus_dim_update(bool caret_visible, lv_area_t caret, const lv_area_
         }
         lv_obj_set_pos(o, vp.x1, y1);
         lv_obj_set_size(o, vp.x2 - vp.x1 + 1, y2 - y1 + 1);
-        lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+        obj_show(o);
     }
 }
 
@@ -8456,7 +8495,7 @@ static void editor_md_refresh() {
 
         if(d.rule) {
             lv_obj_t *o = md_rule_in(g_md_rules, g_md_content, rbi++);
-            lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            obj_show(o);
             lv_obj_set_pos(o, 0, y + letter_h / 2 - 1);
             lv_obj_set_size(o, g_md_max_w, 2);
             y += line_h;
@@ -8522,7 +8561,7 @@ static void editor_md_refresh() {
             int nlab = q.faux_bold ? 2 : 1;
             for(int d2 = 0; d2 < nlab; ++d2) {
                 lv_obj_t *o = md_label_in(g_md_labels, g_md_content, lbi++, q.font, letter_space, line_space);
-                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+                obj_show(o);
                 lv_obj_set_pos(o, q.x + d2, y + q.row * line_h);
                 lv_obj_set_size(o, pw, letter_h);
                 lv_label_set_text(o, seg.c_str());
@@ -8569,7 +8608,7 @@ static void editor_md_refresh() {
         if(caret_shown) {
             if(caret_x > g_md_max_w - 2) caret_x = g_md_max_w - 2;
             if(caret_x < 0) caret_x = 0;
-            lv_obj_remove_flag(g_md_caret, LV_OBJ_FLAG_HIDDEN);
+            obj_show(g_md_caret);
             lv_obj_set_pos(g_md_caret, caret_x, caret_y);
             lv_obj_set_size(g_md_caret, 2, letter_h);
             lv_obj_move_to_index(g_md_caret, -1);
@@ -8741,7 +8780,7 @@ static int md_render_block(lv_obj_t *content, std::vector<lv_obj_t *> &labels,
 
         if(d.rule) {
             lv_obj_t *o = md_rule_in(rules, content, rbi++);
-            lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            obj_show(o);
             lv_obj_set_pos(o, 0, y + letter_h / 2 - 1);
             lv_obj_set_size(o, content_w, 2);
             y += line_h;
@@ -8782,7 +8821,7 @@ static int md_render_block(lv_obj_t *content, std::vector<lv_obj_t *> &labels,
             int nlab = q.faux_bold ? 2 : 1;
             for(int d2 = 0; d2 < nlab; ++d2) {
                 lv_obj_t *o = md_label_in(labels, content, lbi++, q.font, letter_space, line_space);
-                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+                obj_show(o);
                 lv_obj_set_pos(o, q.x + d2, y + q.row * line_h);
                 lv_obj_set_size(o, pw, letter_h);
                 lv_label_set_text(o, seg.c_str());
@@ -8837,54 +8876,92 @@ static std::string editor_prompt_text() {
     return "提示:" + g_prompt;
 }
 
-// 参考线画在视口自己的图层上,子标签之后绘制,正好压在线右侧。
-static void editor_vt_draw_guides(lv_event_t *e) {
-    if(!g_vt_view || !g_settings.vertical_reference_line()) return;
-    lv_layer_t *layer = lv_event_get_layer(e);
-    if(!layer) return;
+// lv_obj_remove_flag(HIDDEN) 不管当前是不是隐藏都会整块失效,每帧对可见标签调一次
+// 会把整屏拖进重绘。只在确实隐藏时才清标志。
+static void obj_show(lv_obj_t *o) {
+    if(o && lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
 
-    lv_draw_rect_dsc_t dsc;
-    lv_draw_rect_dsc_init(&dsc);
-    dsc.bg_color = g_theme.muted;
-    dsc.bg_opa = LV_OPA_50;
-    dsc.radius = 0;
-    dsc.border_width = 0;
+// 参考线画在视口自己的图层上,子标签之后绘制,正好压在线右侧。
+static void vt_guides_release() {
+    if(g_vt_guide_buf) {
+        free(g_vt_guide_buf);
+        g_vt_guide_buf = nullptr;
+    }
+    g_vt_guides = nullptr;
+    g_vt_guide_w = g_vt_guide_h = 0;
+    g_vt_guide_col = 0;
+    g_vt_guide_style = -1;
+}
+
+// 参考线只是几何图案,和正文无关。预渲染进一张 A8 遮罩图,换字号/主题/开关时才重画,
+// 平时每帧只画这一张图。以前在 DRAW_MAIN 里逐点画,dot 样式一列一百多个 1px 矩形,
+// 一次按键重绘要生成两三千个 draw task,单帧从 6ms 涨到 180ms。
+static void vt_guides_sync() {
+    if(!g_vt_view) return;
+    if(!g_settings.vertical_reference_line()) {
+        if(g_vt_guides) lv_obj_add_flag(g_vt_guides, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    int w = g_vt_m.w, h = g_vt_m.h;
+    if(w <= 0 || h <= 0) return;
 
     std::string sk = g_settings.vertical_reference_line_style();
-    VerticalGuideStyle style = VerticalGuideStyle::Solid;
-    if(sk == "dash") style = VerticalGuideStyle::Dash;
-    else if(sk == "dot") style = VerticalGuideStyle::Dot;
+    int style = sk == "dash" ? 1 : sk == "dot" ? 2 : 0;
+    bool same = g_vt_guides && g_vt_guide_w == w && g_vt_guide_h == h &&
+                g_vt_guide_col == g_vt_m.colAdvance && g_vt_guide_style == style &&
+                lv_color_eq(g_vt_guide_color, g_theme.muted);
+    if(same) {
+        obj_show(g_vt_guides);
+        return;
+    }
 
-    // 绘制回调里的坐标是屏幕绝对坐标,而列位置是视口局部坐标,必须加上视口原点,
-    // 否则参考线会整体偏到左上角,压在字上。
-    lv_area_t org;
-    lv_obj_get_coords(g_vt_view, &org);
+    if(!g_vt_guides) {
+        g_vt_guides = lv_canvas_create(g_vt_view);
+        lv_obj_set_style_radius(g_vt_guides, 0, 0);
+        lv_obj_set_style_border_width(g_vt_guides, 0, 0);
+        lv_obj_set_style_pad_all(g_vt_guides, 0, 0);
+        lv_obj_set_style_bg_opa(g_vt_guides, LV_OPA_TRANSP, 0);
+        lv_obj_remove_flag(g_vt_guides, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    if(g_vt_guide_buf && (g_vt_guide_w != w || g_vt_guide_h != h)) {
+        free(g_vt_guide_buf);
+        g_vt_guide_buf = nullptr;
+    }
+    if(!g_vt_guide_buf) g_vt_guide_buf = (uint8_t *)malloc((size_t)w * (size_t)h);
+    if(!g_vt_guide_buf) return;
+    memset(g_vt_guide_buf, 0, (size_t)w * (size_t)h);
 
     // 参考线落在两列之间的空档正中。列宽和间距都随字号变,这里现算而不是写死。
     int lh = lv_font_get_line_height(editor_font());
     int gap = g_vt_m.colAdvance - lh;
     if(gap < 2) gap = 2;
-    int rightGuideX = org.x1 + g_vt_m.x + g_vt_m.w - g_vt_m.colAdvance + lh + gap / 2;
-    int top = org.y1 + g_vt_m.y;
-    int bottom = org.y1 + g_vt_m.y + g_vt_m.h;
-
+    int rightX = w - g_vt_m.colAdvance + lh + gap / 2;
+    int step = style == 1 ? 8 : style == 2 ? 4 : 1;
+    int seg = style == 1 ? 5 : style == 2 ? 1 : h;
     for(int i = 0; i <= g_vt_m.cols; ++i) {
-        int gx = rightGuideX - i * g_vt_m.colAdvance;
-        if(style == VerticalGuideStyle::Solid) {
-            lv_area_t a{gx, top, gx, bottom};
-            lv_draw_rect(layer, &dsc, &a);
-            continue;
-        }
-        int step = style == VerticalGuideStyle::Dash ? 8 : 4;
-        int seg = style == VerticalGuideStyle::Dash ? 5 : 1;
-        for(int y = top; y < bottom; y += step) {
+        int gx = rightX - i * g_vt_m.colAdvance;
+        if(gx < 0 || gx >= w) continue;
+        for(int y = 0; y < h; y += step) {
             int h2 = seg;
-            if(y + h2 > bottom) h2 = bottom - y;
+            if(y + h2 > h) h2 = h - y;
             if(h2 <= 0) continue;
-            lv_area_t a{gx, y, gx, y + h2 - 1};
-            lv_draw_rect(layer, &dsc, &a);
+            memset(g_vt_guide_buf + (size_t)y * (size_t)w + gx, LV_OPA_50, (size_t)h2);
         }
     }
+
+    lv_canvas_set_buffer(g_vt_guides, g_vt_guide_buf, w, h, LV_COLOR_FORMAT_A8);
+    lv_obj_set_style_image_recolor(g_vt_guides, g_theme.muted, 0);
+    lv_obj_set_style_image_recolor_opa(g_vt_guides, LV_OPA_COVER, 0);
+    lv_obj_set_pos(g_vt_guides, g_vt_m.x, g_vt_m.y);
+    lv_obj_set_size(g_vt_guides, w, h);
+    lv_obj_move_to_index(g_vt_guides, 0);   // 垫到所有列标签下面
+    obj_show(g_vt_guides);
+    g_vt_guide_w = w;
+    g_vt_guide_h = h;
+    g_vt_guide_col = g_vt_m.colAdvance;
+    g_vt_guide_style = style;
+    g_vt_guide_color = g_theme.muted;
 }
 
 // 竖排的装饰几何与 ESP32 对齐:反白是整格实心块,下划线/删除线是列左侧/中央的
@@ -8920,7 +8997,11 @@ static lv_obj_t *vt_col_at(int idx) {
     lv_obj_set_style_text_font(o, editor_font(), 0);
     lv_obj_set_style_text_letter_space(o, 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    // LVGL 的 label 默认带 "Text"(LV_WIDGETS_HAS_DEFAULT_VALUE)。空列不会走到
+    // set_text,不先清掉就会在列顶留下这个词。
+    lv_label_set_text(o, "");
     g_vt_cols.push_back(o);
+    g_vt_col_txt.emplace_back();
     return o;
 }
 
@@ -8937,7 +9018,9 @@ static lv_obj_t *vt_prompt_col_at(int idx) {
     lv_obj_set_style_text_color(o, g_theme.muted, 0);
     lv_obj_set_style_text_letter_space(o, 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_label_set_text(o, "");
     g_vt_prompt_cols.push_back(o);
+    g_vt_prompt_txt.emplace_back();
     return o;
 }
 
@@ -8952,7 +9035,9 @@ static lv_obj_t *vt_cell_at(int idx) {
     lv_obj_set_style_text_align(o, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_letter_space(o, 0, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_label_set_text(o, "");
     g_vt_cells.push_back(o);
+    g_vt_cell_txt.emplace_back();
     return o;
 }
 
@@ -9168,6 +9253,9 @@ static void editor_vt_create(int x, int y, int w, int h) {
     g_vt_marks.clear();
     g_vt_cells.clear();
     g_vt_prompt_cols.clear();
+    g_vt_col_txt.clear();
+    g_vt_cell_txt.clear();
+    g_vt_prompt_txt.clear();
     g_vt_box_rects.clear();
     g_vt_deco_rects.clear();
     g_ed_sel_anchor = -1;
@@ -9184,7 +9272,6 @@ static void editor_vt_create(int x, int y, int w, int h) {
     lv_obj_set_style_bg_color(g_vt_view, g_theme.bg, 0);
     lv_obj_set_style_bg_opa(g_vt_view, LV_OPA_COVER, 0);
     lv_obj_set_scrollbar_mode(g_vt_view, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_event_cb(g_vt_view, editor_vt_draw_guides, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_add_event_cb(g_vt_view, editor_vt_draw_deco, LV_EVENT_DRAW_MAIN, nullptr);
 
     g_vt_caret = lv_obj_create(g_vt_view);
@@ -9271,6 +9358,7 @@ static void editor_vt_refresh() {
     // 跳过,自然变成留白(和横排那条走同一个思路)。
     if(!tw && g_vt_scroll > maxScroll) g_vt_scroll = maxScroll;
     if(!tw && g_vt_scroll < 0) g_vt_scroll = 0;
+    vt_guides_sync();
 
     int right = g_vt_m.x + g_vt_m.w - g_vt_m.colAdvance;
     int col_h = g_vt_m.rows * g_vt_m.rowAdvance;
@@ -9313,15 +9401,24 @@ static void editor_vt_refresh() {
                 VtPunctPlace pl = vt_punct_place(vt_cell_cp(c.glyph));
                 lv_point_t off = vt_punct_offset(pl, lh);
                 for(int d = 0; d < (faux ? 2 : 1); ++d) {
-                    lv_obj_t *g = vt_cell_at(cell_i++);
-                    lv_obj_remove_flag(g, LV_OBJ_FLAG_HIDDEN);
+                    int si = cell_i++;
+                    lv_obj_t *g = vt_cell_at(si);
+                    obj_show(g);
                     lv_obj_set_style_text_font(g, f, 0);
                     lv_obj_set_style_text_decor(g, LV_TEXT_DECOR_NONE, 0);
                     lv_obj_set_style_text_color(g, c.style.invert ? g_theme.bg : vt_kind_color(c.kind), 0);
                     lv_obj_set_pos(g, cx + d + off.x, cy + off.y);
                     lv_obj_set_size(g, lh, g_vt_m.rowAdvance);
                     // 省略号画成小方点,横排那三个点就别再画了
-                    lv_label_set_text(g, pl == VtPunctPlace::Stack ? "" : c.glyph.c_str());
+                    if(pl == VtPunctPlace::Stack) {
+                        if(!g_vt_cell_txt[si].empty()) {
+                            lv_label_set_text(g, "");
+                            g_vt_cell_txt[si].clear();
+                        }
+                    } else if(g_vt_cell_txt[si] != c.glyph) {
+                        lv_label_set_text(g, c.glyph.c_str());
+                        g_vt_cell_txt[si] = c.glyph;
+                    }
                 }
                 if(pl == VtPunctPlace::Stack) {
                     // 省略号:横排的三点竖过来,平移做不到,画成三个小方点
@@ -9368,13 +9465,16 @@ static void editor_vt_refresh() {
             disp += cells[i].glyph;
         }
         lv_obj_t *o = vt_col_at(ci);
-        lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+        obj_show(o);
         lv_obj_set_pos(o, right - ci * g_vt_m.colAdvance, g_vt_m.y);
         lv_obj_set_size(o, lh, col_h);
         lv_obj_set_style_text_line_space(o, g_vt_m.rowAdvance - lh, 0);
         lv_obj_set_style_text_color(
             o, vt_kind_color(col.start < col.end ? cells[col.start].kind : VerticalCellKind::Normal), 0);
-        lv_label_set_text(o, disp.c_str());
+        if(g_vt_col_txt[ci] != disp) {
+            lv_label_set_text(o, disp.c_str());
+            g_vt_col_txt[ci] = disp;
+        }
     }
     for(int ci = g_vt_m.cols; ci < (int)g_vt_cols.size(); ++ci)
         lv_obj_add_flag(g_vt_cols[ci], LV_OBJ_FLAG_HIDDEN);
@@ -9411,14 +9511,23 @@ static void editor_vt_refresh() {
                     VtPunctPlace pl = vt_punct_place(vt_cell_cp(ch));
                     lv_point_t off = vt_punct_offset(pl, lh);
                     int cy = g_vt_m.y + row * g_vt_m.rowAdvance;
-                    lv_obj_t *g = vt_cell_at(cell_i++);
-                    lv_obj_remove_flag(g, LV_OBJ_FLAG_HIDDEN);
+                    int si = cell_i++;
+                    lv_obj_t *g = vt_cell_at(si);
+                    obj_show(g);
                     lv_obj_set_style_text_font(g, editor_font(), 0);
                     lv_obj_set_style_text_decor(g, LV_TEXT_DECOR_NONE, 0);
                     lv_obj_set_style_text_color(g, g_theme.muted, 0);
                     lv_obj_set_pos(g, px + off.x, cy + off.y);
                     lv_obj_set_size(g, lh, g_vt_m.rowAdvance);
-                    lv_label_set_text(g, pl == VtPunctPlace::Stack ? "" : ch.c_str());
+                    if(pl == VtPunctPlace::Stack) {
+                        if(!g_vt_cell_txt[si].empty()) {
+                            lv_label_set_text(g, "");
+                            g_vt_cell_txt[si].clear();
+                        }
+                    } else if(g_vt_cell_txt[si] != ch) {
+                        lv_label_set_text(g, ch.c_str());
+                        g_vt_cell_txt[si] = ch;
+                    }
                     if(pl == VtPunctPlace::Stack) {
                         int dx = px + lh / 2 - 1;
                         for(int py : {cy + 3, cy + lh / 2 - 1, cy + lh - 5})
@@ -9434,11 +9543,14 @@ static void editor_vt_refresh() {
                 disp += parts[k].substr(p, step - p);
                 p = step;
             }
-            lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+            obj_show(o);
             lv_obj_set_pos(o, px, g_vt_m.y);
             lv_obj_set_size(o, lh, pcol_h);
             lv_obj_set_style_text_line_space(o, g_vt_m.rowAdvance - lh, 0);
-            lv_label_set_text(o, disp.c_str());
+            if(g_vt_prompt_txt[k] != disp) {
+                lv_label_set_text(o, disp.c_str());
+                g_vt_prompt_txt[k] = disp;
+            }
         }
         for(int k = (int)parts.size(); k < (int)g_vt_prompt_cols.size(); ++k)
             lv_obj_add_flag(g_vt_prompt_cols[k], LV_OBJ_FLAG_HIDDEN);
@@ -9468,7 +9580,7 @@ static void editor_vt_refresh() {
             auto flush_run = [&]() {
                 if(runStart < 0) return;
                 lv_obj_t *o = vt_mark_at(nmark++);
-                lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+                obj_show(o);
                 lv_obj_set_pos(o, right - ci * g_vt_m.colAdvance - 1,
                                g_vt_m.y + runStart * g_vt_m.rowAdvance - 1);
                 lv_obj_set_size(o, lh + 2, (runEnd - runStart) * g_vt_m.rowAdvance + 2);
@@ -9499,7 +9611,7 @@ static void editor_vt_refresh() {
             if(row >= g_vt_m.rows) row = g_vt_m.rows - 1;
             if(row < 0) row = 0;
             int ci = cursorCol - g_vt_scroll;
-            lv_obj_remove_flag(g_vt_caret, LV_OBJ_FLAG_HIDDEN);
+            obj_show(g_vt_caret);
             lv_obj_set_pos(g_vt_caret, right - ci * g_vt_m.colAdvance + 2,
                            g_vt_m.y + row * g_vt_m.rowAdvance + g_vt_m.rowAdvance - 4);
             lv_obj_set_size(g_vt_caret, lh - 4 > 2 ? lh - 4 : 2, 3);
@@ -10618,14 +10730,23 @@ static void weather_poll() {
 static void handle_editor_keys(int key);
 
 static void handle_editor(int key) {
+    uint32_t caret_before = g_editor ? lv_textarea_get_cursor_pos(g_editor) : 0;
+    int anchor_before = g_ed_sel_anchor;
     handle_editor_keys(key);
-    if(g_vt_view) editor_vt_refresh();
-    else if(g_md_view) editor_md_refresh();
+    // 竖排/叠加层每键整篇重排 + 全屏重绘很贵。组字、翻页、选候选这些按键既不改字也不
+    // 移光标,屏幕内容一点没变,只有候选条在变(handle_editor_keys 里已经更新过)。
+    bool changed = g_ed_text_dirty ||
+                   (g_editor && lv_textarea_get_cursor_pos(g_editor) != caret_before) ||
+                   g_ed_sel_anchor != anchor_before;
+    if(g_vt_view) { if(changed) editor_vt_refresh(); }
+    else if(g_md_view) { if(changed) editor_md_refresh(); }
     else { editor_sel_sync_label(); editor_follow_cursor(); }
+    g_ed_text_dirty = false;
     // 候选条得按「这一键之后」的光标行摆:编辑器是在上面这几步才滚到新位置的(叠加层
     // 还趁排版顺手记下光标行的屏幕坐标),而 handle_editor_keys() 里那次 update_ime_bar()
-    // 跑在前面,读到的还是滚之前的位置。没组字就没什么可摆的,省下这一次调用。
-    if(g_linux_ime.composing()) update_ime_bar();
+    // 跑在前面,读到的还是滚之前的位置。没组字就没什么可摆的,省下这一次调用;
+    // 这次没重排(位置没动),前面那次摆的就是最终位置,也不必再算。
+    if(changed && g_linux_ime.composing()) update_ime_bar();
     if(g_file_panel_state.active) draw_file_panel();
 }
 
