@@ -12690,7 +12690,39 @@ static void idle_note_input() {
     g_idle_last_input_ms = lv_tick_get();
 }
 
+// 冷恢复/开盖不是按键事件,但面板已经被内核或脚本点亮。检查开盖沿和
+// coldwarp.sh 留的唤醒标记,把空闲状态和硬件对齐,免得停在背光 0 等按键。
+static int idle_read_lid() {
+    FILE *f = fopen("/sys/class/gpio/gpio20/value", "r");
+    if(!f) return -1;
+    int v = -1;
+    if(fscanf(f, "%d", &v) != 1) v = -1;
+    fclose(f);
+    return (v == 0 || v == 1) ? v : -1;
+}
+
+static void idle_poll_external_wake() {
+    static uint32_t next_poll_ms = 0;
+    static int last_lid = -1;
+    const uint32_t now = lv_tick_get();
+    if(next_poll_ms != 0 && (int32_t)(now - next_poll_ms) < 0) return;
+    next_poll_ms = now + 200;
+
+    bool wake = false;
+    if(access("/run/pjournal-screen-wake", F_OK) == 0) {
+        unlink("/run/pjournal-screen-wake");
+        wake = true;
+    }
+    const int lid = idle_read_lid();
+    if(lid >= 0) {
+        if(last_lid == 0 && lid == 1) wake = true;
+        last_lid = lid;
+    }
+    if(wake) idle_note_input();
+}
+
 static void idle_process() {
+    idle_poll_external_wake();
     if(!backlight_available() || backlight_is_off()) return;
     const uint32_t now = lv_tick_get();
     if(g_idle_last_input_ms == 0) { g_idle_last_input_ms = now; return; }
