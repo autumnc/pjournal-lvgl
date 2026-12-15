@@ -9,6 +9,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
 option(PJOURNAL_STATIC "Build a static executable" ON)
 option(PJOURNAL_TARGET_ARM "Tune for target ARMv7 device" OFF)
+if(PJOURNAL_TARGET_ARM)
+    add_compile_options(-mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard)
+endif()
 option(PJOURNAL_FCITX5 "Enable the fcitx5+rime input method backend" ON)
 option(PJOURNAL_YONG "Enable the yong input method backend" ON)
 option(PJOURNAL_RIME "Enable the direct librime input method backend" ON)
@@ -249,9 +252,8 @@ if(PJOURNAL_FCITX5)
 endif()
 
 target_compile_options(pjournal-lvgl PRIVATE -Wall -Wextra -Wno-unused-parameter)
-if(PJOURNAL_TARGET_ARM)
-    target_compile_options(pjournal-lvgl PRIVATE -mcpu=arm1176jzf-s -mfpu=vfp -mfloat-abi=hard)
-endif()
+# lv_blend_neon.S 没写 .note.GNU-stack,显式标记非可执行栈避免链接器告警
+target_link_options(pjournal-lvgl PRIVATE -Wl,-z,noexecstack)
 
 if(PJOURNAL_STATIC)
     target_link_options(pjournal-lvgl PRIVATE -static -static-libgcc -static-libstdc++)
