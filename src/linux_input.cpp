@@ -44,6 +44,8 @@ static constexpr int APP_KEY_LSHIFT_TAP = 0x8D;
 static constexpr int APP_KEY_HOME = 0x8E;
 static constexpr int APP_KEY_END = 0x8F;
 static constexpr int APP_KEY_FILE_BASE = 0x90;
+static constexpr int APP_KEY_UNORDERED_LIST = 0x9A;  // Ctrl+-:下一行插入无序列表
+static constexpr int APP_KEY_ORDERED_LIST = 0x9B;    // Ctrl+0:插入有序列表
 static constexpr int APP_KEY_PAGE_UP = 0xA0;
 static constexpr int APP_KEY_PAGE_DOWN = 0xA1;
 static constexpr int APP_KEY_SEARCH = 0xA2;
@@ -57,6 +59,11 @@ static constexpr int APP_KEY_ALT_W = 0xAB;   // Alt/GUI+W:模板日记取天气
 static constexpr int APP_KEY_MD_TOGGLE = 0xAC;  // Ctrl+M:Markdown 实时渲染开关
 static constexpr int APP_KEY_TOC = 0xAD;        // Alt+O:大纲目录(TOC)
 static constexpr int APP_KEY_F11 = 0xAE;        // F11:终端转发给 shell(tmux prefix)
+static constexpr int APP_KEY_ALT_I = 0xAF;      // Alt/GUI+I:打开灵感面板
+static constexpr int APP_KEY_ALT_Z = 0xB8;      // Alt/GUI+Z:折叠/展开标题
+static constexpr int APP_KEY_HEADING_BASE = 0xBA;  // Ctrl+1..6:当前行设为 1..6 级标题
+static constexpr int APP_KEY_INLINE_CODE = 0xB6;   // Ctrl+@:选中文字代码化
+static constexpr int APP_KEY_STRIKE = 0xB7;        // Ctrl+^:选中文字加删除线
 // 修饰键单击(与 include/key_codes.h 的 KEY_MOD_TAP_* 一致):输入法拿它当字母选字键
 static constexpr int APP_KEY_MOD_TAP_LCTRL = 0xB0;
 static constexpr int APP_KEY_MOD_TAP_LGUI = 0xB1;
@@ -114,12 +121,16 @@ static std::atomic<bool> g_ctrl_held{false};
 static std::atomic<bool> g_alt_held{false};
 static std::atomic<bool> g_gui_held{false};
 static std::atomic<bool> g_modifier_tap_live{false};
+// 按住 Ctrl 时最近按下/按着的原始键码:用来分辨 tty 字节撞车的组合(Ctrl+3 的 ESC)。
+static std::atomic<int> g_ctrl_last_key{0};
 
 static bool console_byte_swallowed(uint8_t ch) {
     if(g_ctrl_held.load() && ch == '\r') return true;
-    // Ctrl+H/Ctrl+J 的 tty 字节是 0x08/0x0A,会撞退格/回车;真正的组合键由
-    // console_modifier_thread 补发专用码(见下),这里的重复字节丢掉。
-    if(g_ctrl_held.load() && (ch == 0x08 || ch == 0x0A)) return true;
+    // Ctrl+H/Ctrl+I/Ctrl+J 的 tty 字节是 0x08/0x09/0x0A,会撞退格/Tab/回车;
+    // 真正的组合键由 console_modifier_thread 补发专用码(见下),这里的重复字节丢掉。
+    if(g_ctrl_held.load() && (ch == 0x08 || ch == 0x09 || ch == 0x0A)) return true;
+    // Ctrl+4/5/6 的 tty 字节是 0x1c/0x1d/0x1f;真正的标题切换由修饰键线程按原始键码补发。
+    if(g_ctrl_held.load() && (ch == 0x1c || ch == 0x1d || ch == 0x1f)) return true;
     // Alt/GUI+V:tty 可能只翻译出裸 'v',真正的事件由 console_modifier_thread 补发
     if((g_alt_held.load() || g_gui_held.load()) && (ch == 'v' || ch == 'V')) return true;
     // Alt/GUI+W 同理(tty 里是 ESC 'w' 或裸 'w')
@@ -164,15 +175,22 @@ static int map_key(int code, const InputState &st) {
     if((st.alt || st.gui) && code == KEY_V) return APP_KEY_WIN_V;
     if((st.alt || st.gui) && code == KEY_W) return APP_KEY_ALT_W;
     if((st.alt || st.gui) && code == KEY_O) return APP_KEY_TOC;
+    if((st.alt || st.gui) && code == KEY_I) return APP_KEY_ALT_I;
+    if((st.alt || st.gui) && code == KEY_Z) return APP_KEY_ALT_Z;
     if(st.ctrl) {
+        // Ctrl+@/^ 优先于 Ctrl+数字:美式键位用 Shift+2/6,设备键位 @/^ 占 KEY_LEFTBRACE/KEY_EQUAL
+        if((code == KEY_2 && st.shift) || code == KEY_LEFTBRACE) return APP_KEY_INLINE_CODE;
+        if((code == KEY_6 && st.shift) || code == KEY_EQUAL) return APP_KEY_STRIKE;
+        if(code >= KEY_1 && code <= KEY_6) return APP_KEY_HEADING_BASE + (code - KEY_1);
         if(code == KEY_SPACE) return APP_KEY_IME_TOGGLE;
+        if(code == KEY_0) return APP_KEY_ORDERED_LIST;
         if(code == KEY_ENTER) return APP_KEY_CTRL_ENTER;
         if(code == KEY_I) return APP_KEY_CTRL_I;
         if(code == KEY_J) return APP_KEY_CTRL_J;  // 撞 Enter 的 0x0A,给专用码
         if(code == KEY_H) return APP_KEY_CTRL_H;  // 撞 Backspace 的 0x08,给专用码
         if(code == KEY_M) return APP_KEY_MD_TOGGLE;  // 撞 Enter 的 0x0D,给专用码
         if(code == KEY_SLASH) return APP_KEY_SEARCH;
-        if(code == KEY_MINUS) return APP_KEY_FULLWIDTH_TOGGLE;
+        if(code == KEY_MINUS) return APP_KEY_UNORDERED_LIST;
         // menu 键(KEY_LEFTMETA)已不再译成 PageUp;PageUp 改成 Ctrl+PageDown。
         if(code == KEY_PAGEDOWN) return APP_KEY_PAGE_UP;
         if(code == KEY_F) return st.shift ? APP_KEY_TRAD_TOGGLE : 0x06;
@@ -304,12 +322,15 @@ static int parse_csi_key(const std::string &seq) {
     if(seq == "[1;2D") return APP_KEY_SHIFT_LEFT;
     // F 键:keymap 把 F1-F5 定成 \033[[A..\033[[E,F6-F10 定成 \033[17~..\033[21~。
     // 不认的话会掉进下面的 fallback 变成裸 Esc(在主页上等于打开设置)。
-    if(seq.size() == 3 && seq[0] == '[' && seq[1] == '[' && seq[2] >= 'A' && seq[2] <= 'E')
-        return APP_KEY_FILE_BASE + fkey_file_slot(seq[2] - 'A' + 1);
+    if(seq.size() == 3 && seq[0] == '[' && seq[1] == '[' && seq[2] >= 'A' && seq[2] <= 'E') {
+        int slot = seq[2] - 'A' + 1;
+        return APP_KEY_FILE_BASE + fkey_file_slot(slot);
+    }
     if(seq == "[23~") return APP_KEY_F11;
     if(seq.size() >= 3 && seq[0] == '[' && seq.back() == '~') {
         int n = atoi(seq.c_str() + 1);
-        if(n >= 17 && n <= 21) return APP_KEY_FILE_BASE + fkey_file_slot(n - 17 + 6);
+        if(n >= 17 && n <= 21)
+            return APP_KEY_FILE_BASE + fkey_file_slot(n - 17 + 6);
     }
     return 0;
 }
@@ -353,7 +374,14 @@ static void console_input_thread() {
         }
 
         if(ch == 0) {
+            // Ctrl+@ 与 Ctrl+Space 在 tty 里都是 0x00,这里分不出来;
+            // 由 console_modifier_thread 按实际键位补发,这边的重复字节丢掉。
+            if(g_ctrl_held.load()) continue;
             dispatch_key(APP_KEY_IME_TOGGLE);
+            continue;
+        }
+        if(ch == 0x1e) {
+            dispatch_key(APP_KEY_STRIKE);  // Ctrl+^
             continue;
         }
         if(ch == 0x7f) {
@@ -363,6 +391,11 @@ static void console_input_thread() {
         if(ch != 0x1b) {
             if(!console_byte_swallowed(ch)) dispatch_key(ch);
             continue;
+        }
+        if(g_ctrl_held.load()) {
+            // Ctrl+3 在键表里也是 ESC;等修饰键线程确认原始键码。
+            for(int i = 0; i < 10 && g_ctrl_last_key.load() == 0; ++i) usleep(1000);
+            if(g_ctrl_last_key.load() == KEY_3) continue;
         }
 
         std::string seq;
@@ -381,6 +414,14 @@ static void console_input_thread() {
             continue;
         // Alt+O 同理(ESC 'o');真正的 KEY_TOC 由修饰键线程补发
         if(seq.size() == 1 && seq[0] == 'o' && (g_alt_held.load() || g_gui_held.load()))
+            continue;
+        // Alt+I 同理(ESC 'i');真正的 KEY_ALT_I 由修饰键线程补发
+        if(seq.size() == 1 && (seq[0] == 'i' || seq[0] == 'I') &&
+           (g_alt_held.load() || g_gui_held.load()))
+            continue;
+        // Alt+Z 同理(ESC 'z');真正的 KEY_ALT_Z 由修饰键线程补发
+        if(seq.size() == 1 && (seq[0] == 'z' || seq[0] == 'Z') &&
+           (g_alt_held.load() || g_gui_held.load()))
             continue;
         int key = parse_csi_key(seq);
         dispatch_key(key ? key : 27);
@@ -472,8 +513,14 @@ static void input_thread(std::string device) {
         if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_W) continue;
         // Alt+O 打开大纲目录:同上,按住不放的重复事件会反复开关
         if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_O) continue;
+        if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_I) continue;
+        if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_Z) continue;
         // Ctrl+M 开关渲染:按住不放会连续翻转
         if(ev.value == 2 && st.ctrl && ev.code == KEY_M) continue;
+        if(ev.value == 2 && st.ctrl &&
+           ((ev.code >= KEY_1 && ev.code <= KEY_6) || ev.code == KEY_0 ||
+            ev.code == KEY_MINUS || ev.code == KEY_LEFTBRACE || ev.code == KEY_EQUAL))
+            continue;
         int key = map_key(ev.code, st);
         dispatch_key(key);
     }
@@ -544,6 +591,7 @@ static void console_modifier_thread(std::string device) {
                     ctrl_tap.used = true;
                 }
                 g_ctrl_held = false;
+                g_ctrl_last_key = 0;
                 handle_tap_modifier(ctrl_tap, ev.code, false);
             }
             continue;
@@ -569,6 +617,7 @@ static void console_modifier_thread(std::string device) {
             continue;
         }
         if(!down) continue;
+        if(g_ctrl_held.load()) g_ctrl_last_key = ev.code;
         if(left_down) used = true;
         if(ctrl_tap.code) ctrl_tap.used = true;
         if(alt_tap.code) alt_tap.used = true;
@@ -590,11 +639,41 @@ static void console_modifier_thread(std::string device) {
             dispatch_key(APP_KEY_TOC);
             continue;
         }
-        // Ctrl+J/Ctrl+H/Ctrl+M:tty 那头是 0x0A/0x08/0x0D(撞回车/退格),这里补发专用码。
+        // Alt/GUI+I:打开灵感面板(tty 那头是 ESC 'i')
+        if(ev.value == 1 && ev.code == KEY_I && (g_alt_held.load() || g_gui_held.load())) {
+            dispatch_key(APP_KEY_ALT_I);
+            continue;
+        }
+        // Alt/GUI+Z:折叠/展开标题(tty 那头是 ESC 'z')
+        if(ev.value == 1 && ev.code == KEY_Z && (g_alt_held.load() || g_gui_held.load())) {
+            dispatch_key(APP_KEY_ALT_Z);
+            continue;
+        }
+        // Ctrl+J/Ctrl+H/Ctrl+I/Ctrl+M:tty 那头是 0x0A/0x08/0x09/0x0D(撞回车/退格/Tab),
+        // 这里补发专用码。
         if(ev.value == 1 && g_ctrl_held.load() && !g_shift_held.load()) {
             if(ev.code == KEY_J) { dispatch_key(APP_KEY_CTRL_J); continue; }
             if(ev.code == KEY_H) { dispatch_key(APP_KEY_CTRL_H); continue; }
+            if(ev.code == KEY_I) { dispatch_key(APP_KEY_CTRL_I); continue; }
             if(ev.code == KEY_M) { dispatch_key(APP_KEY_MD_TOGGLE); continue; }
+            if(ev.code == KEY_LEFTBRACE) { dispatch_key(APP_KEY_INLINE_CODE); continue; }
+            if(ev.code == KEY_SPACE) { dispatch_key(APP_KEY_IME_TOGGLE); continue; }
+            // Ctrl+0 在设备键表里是 0x00;Ctrl+- 没有控制映射,都要补发
+            if(ev.code == KEY_0) { dispatch_key(APP_KEY_ORDERED_LIST); continue; }
+            if(ev.code == KEY_MINUS) { dispatch_key(APP_KEY_UNORDERED_LIST); continue; }
+            // Ctrl+1..6:切当前行标题级别
+            if(ev.code >= KEY_1 && ev.code <= KEY_6) {
+                dispatch_key(APP_KEY_HEADING_BASE + (ev.code - KEY_1));
+                continue;
+            }
+        }
+        if(ev.value == 1 && g_ctrl_held.load() && g_shift_held.load() && ev.code == KEY_2) {
+            dispatch_key(APP_KEY_INLINE_CODE);
+            continue;
+        }
+        if(ev.value == 1 && g_ctrl_held.load() && g_shift_held.load() && ev.code == KEY_6) {
+            dispatch_key(APP_KEY_STRIKE);
+            continue;
         }
         if(g_ctrl_held && g_shift_held) {
             if(ev.code == KEY_F) dispatch_key(APP_KEY_TRAD_TOGGLE);

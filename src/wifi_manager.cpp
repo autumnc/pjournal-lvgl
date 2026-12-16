@@ -51,7 +51,8 @@ std::string WifiManager::cli(const std::vector<std::string> &args) const {
     std::string iface = iface_.empty() ? g_settings.wlan_interface() : iface_;
     std::vector<std::string> cmd = {"wpa_cli", "-i", iface};
     cmd.insert(cmd.end(), args.begin(), args.end());
-    return process::run_capture(cmd);
+    // wpa_cli 正常情况下毫秒级返回;卡住时别让调用方等默认 15 秒
+    return process::run_capture(cmd, 2000);
 }
 
 WifiStatus WifiManager::status() const {

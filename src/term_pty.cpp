@@ -189,18 +189,32 @@ void Pty::close() {
     }
     _pending.clear();
 
-    if(_pid > 0 && !_child_exited) {
-        // 关终端 = 挂断。进程组整个一起收(setsid 之后 pgrp == pid,前台任务也在里面)。
-        kill(-_pid, SIGHUP);
-        for(int i = 0; i < 20; ++i) {
-            int st = 0;
-            if(waitpid(_pid, &st, WNOHANG) == _pid) {
-                _child_exited = true;
-                break;
+    if(_pid > 0) {
+        // 不管 read() 有没有见过 EOF/EIO,都要把子进程收掉,否则会留僵尸。
+        int st = 0;
+        pid_t r = waitpid(_pid, &st, WNOHANG);
+        if(r == 0) {
+            // 关终端 = 挂断。进程组整个一起收(setsid 之后 pgrp == pid,前台任务也在里面)。
+            kill(-_pid, SIGHUP);
+            bool reaped = false;
+            for(int i = 0; i < 20; ++i) {
+                r = waitpid(_pid, &st, WNOHANG);
+                if(r == _pid || (r < 0 && errno == ECHILD)) {
+                    reaped = true;
+                    break;
+                }
+                usleep(10000);  // 最多等 200ms
             }
-            usleep(10000);  // 最多等 200ms
+            if(!reaped) {
+                kill(-_pid, SIGKILL);
+                for(int i = 0; i < 20; ++i) {
+                    r = waitpid(_pid, &st, WNOHANG);
+                    if(r == _pid || (r < 0 && errno == ECHILD)) break;
+                    usleep(10000);  // SIGKILL 之后再等最多 200ms
+                }
+            }
         }
-        if(!_child_exited) kill(-_pid, SIGKILL);
+        _child_exited = true;
     }
 
     ::close(_master);
@@ -221,6 +235,10 @@ bool Pty::read(std::string &out) {
             continue;
         }
         if(n == 0) {
+            int st = 0;
+            if(_pid > 0) {
+                if(waitpid(_pid, &st, WNOHANG) == _pid) _pid = -1;
+            }
             _child_exited = true;
             return false;
         }
@@ -232,6 +250,10 @@ bool Pty::read(std::string &out) {
             return true;
         }
         // EIO 是 pty 的「对端全关了」,和 EOF 一个意思
+        {
+            int st = 0;
+            if(_pid > 0 && waitpid(_pid, &st, WNOHANG) == _pid) _pid = -1;
+        }
         _child_exited = true;
         return false;
     }

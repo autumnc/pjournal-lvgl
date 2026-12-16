@@ -18,6 +18,7 @@ public:
     int font_size() const;
     int ime_font_size() const;
     int ui_font_size() const;
+    int line_spacing() const;
     bool markdown_render() const;
     bool version_history() const;
     bool first_line_indent() const;

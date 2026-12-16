@@ -146,9 +146,12 @@ void md_inline_runs(const std::string &body, int caret_rel,
                     if(!(caret_rel >= a1 && caret_rel < end)) {
                         padded_out.push_back({a1, a1 + 1});
                         padded_out.push_back({(int)p, end});
-                        if(p > i + 1)
-                            runs_out.push_back({(int)(i + 1), (int)p,
-                                                {false, false, false, true, false, false, false}});
+                        if(p > i + 1) {
+                            MdStyle lst;
+                            lst.underline = true;
+                            lst.link = true;
+                            runs_out.push_back({(int)(i + 1), (int)p, lst});
+                        }
                     }
                     i = (size_t)end;
                     continue;
@@ -192,7 +195,7 @@ void md_inline_runs(const std::string &body, int caret_rel,
                 hidden_out.push_back({(int)close, b2});
                 if((marks[m].st.bold || marks[m].st.italic || marks[m].st.strike ||
                     marks[m].st.underline || marks[m].st.invert || marks[m].st.emph ||
-                    marks[m].st.wavy) &&
+                    marks[m].st.wavy || marks[m].st.link || marks[m].st.marker) &&
                    close > i + ml)
                     runs_out.push_back({(int)(i + ml), (int)close, marks[m].st});
             }
@@ -221,6 +224,7 @@ static const char *kBulletGlyph[3] = {
 MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
     MdRender l;
     std::string prefix;
+    bool marker_prefix = false;
 
     if(!in_code) {
         size_t lead = 0;
@@ -249,6 +253,7 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
             while(b < t.size() && t[b] == ' ') b++;
             prefix = std::string(kIndentUnit) + "\xe2\x96\x8d ";
             l.muted = true;
+            l.quote = true;
             l.prefix_indent = true;
             l.body_off = (int)(lead + b);
         } else if(t.size() >= 2 && (t[0] == '-' || t[0] == '*' || t[0] == '+') && t[1] == ' ') {
@@ -264,6 +269,7 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
             l.muted = task;
             l.prefix_indent = true;
             l.body_off = (int)(lead + k);
+            marker_prefix = true;
         } else {
             size_t k = 0;
             while(k < t.size() && t[k] >= '0' && t[k] <= '9') k++;
@@ -275,6 +281,7 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
                 prefix = indent + t.substr(0, m);
                 l.prefix_indent = true;
                 l.body_off = (int)(lead + m);
+                marker_prefix = true;
             } else {
                 // 中文数字序号:一、二、十、十一、…(原文渲染,前缀即序号+顿号)
                 int nl = 0;
@@ -285,6 +292,7 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
                     prefix = indent + t.substr(0, m);
                     l.prefix_indent = true;
                     l.body_off = (int)(lead + m);
+                    marker_prefix = true;
                 }
             }
         }
@@ -294,7 +302,9 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
         if(l.body_off > 0 && caret_rel >= 0 && caret_rel < l.body_off) {
             prefix = raw.substr(0, (size_t)l.body_off);
             l.plain_marker = true;
+            marker_prefix = false;
             if(l.heading) { l.heading = false; l.level = 0; }
+            l.quote = false;
         }
     }
 
@@ -332,17 +342,25 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
             sty[(size_t)k].invert |= r.st.invert;
             sty[(size_t)k].emph |= r.st.emph;
             sty[(size_t)k].wavy |= r.st.wavy;
+            sty[(size_t)k].link |= r.st.link;
+            sty[(size_t)k].marker |= r.st.marker;
         }
     }
 
     l.prefix_bytes = (int)prefix.size();
     l.text = prefix;
     l.runs.clear();
+    if(marker_prefix && l.prefix_bytes > 0) {
+        MdStyle pst;
+        pst.marker = true;
+        l.runs.push_back({0, l.prefix_bytes, pst});
+    }
     for(size_t k = 0; k < body.size(); ++k) {
         if(hid[k]) continue;
         char ch = pad[k] ? ' ' : body[k];
         MdStyle s = sty[k];
-        if(!s.bold && !s.italic && !s.strike && !s.underline && !s.invert && !s.emph && !s.wavy) {
+        if(!s.bold && !s.italic && !s.strike && !s.underline && !s.invert && !s.emph && !s.wavy &&
+           !s.link && !s.marker) {
             l.text += ch;
             continue;
         }
@@ -351,7 +369,8 @@ MdRender md_build_line(const std::string &raw, bool in_code, int caret_rel) {
            l.runs.back().st.bold == s.bold && l.runs.back().st.italic == s.italic &&
            l.runs.back().st.strike == s.strike && l.runs.back().st.underline == s.underline &&
            l.runs.back().st.invert == s.invert && l.runs.back().st.emph == s.emph &&
-           l.runs.back().st.wavy == s.wavy)
+           l.runs.back().st.wavy == s.wavy && l.runs.back().st.link == s.link &&
+           l.runs.back().st.marker == s.marker)
             l.runs.back().hi = at + 1;
         else
             l.runs.push_back({at, at + 1, s});

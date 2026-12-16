@@ -294,7 +294,13 @@ bool Fcitx5Ime::begin() {
     }
     // 还没取到就把活派出去,begin() 自己这一步不阻塞。下次 pump() 再来收。
     if(!_conn) {
-        if(!_connecting.exchange(true)) std::thread(&Fcitx5Ime::connect_worker, this).detach();
+        if(!_connecting.exchange(true)) {
+            try {
+                std::thread(&Fcitx5Ime::connect_worker, this).detach();
+            } catch(...) {
+                _connecting.store(false);
+            }
+        }
         return false;
     }
 

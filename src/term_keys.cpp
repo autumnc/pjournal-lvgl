@@ -41,6 +41,11 @@ std::string bytes_for(int key, bool app_cursor_keys) {
     case KEY_FILE_BASE + 7: return "\033[18~";   // F7
     case KEY_FILE_BASE + 8: return "\033[19~";   // F8
     case KEY_FILE_BASE + 9: return "\033[20~";   // F9
+    // Ctrl+1..6 在终端里按 tty 原本的字节转发
+    case KEY_HEADING_BASE + 2: return "\033";            // Ctrl+3
+    case KEY_HEADING_BASE + 3: return std::string(1, '\x1c');  // Ctrl+4
+    case KEY_HEADING_BASE + 4: return std::string(1, '\x1d');  // Ctrl+5
+    case KEY_HEADING_BASE + 5: return std::string(1, '\x1f');  // Ctrl+6
     case KEY_F11: return "\033[23~";
 
     default: break;

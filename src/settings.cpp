@@ -68,6 +68,12 @@ int Settings::ui_font_size() const {
     if(n > 60) n = 60;
     return n;
 }
+int Settings::line_spacing() const {
+    int n = atoi(get("line_spacing", "6").c_str());
+    if(n < 0) n = 0;
+    if(n > 40) n = 40;
+    return n;
+}
 bool Settings::markdown_render() const { return get("md_render", "1") != "0"; }
 bool Settings::version_history() const { return get("version_history", "1") != "0"; }
 bool Settings::first_line_indent() const { return get("first_line_indent", "0") == "1"; }

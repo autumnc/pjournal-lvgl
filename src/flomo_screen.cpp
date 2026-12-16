@@ -53,25 +53,44 @@ struct Theme {
     lv_color_t muted;
     lv_color_t accent;
     lv_color_t heading;
+    lv_color_t heading2;
+    lv_color_t heading3;
+    lv_color_t code_bg;
+    lv_color_t code_fg;
+    lv_color_t link;
+    lv_color_t quote;
+    lv_color_t marker;
+    lv_color_t deco;
 };
 
 struct ThemeDef {
     const char *id;
     const char *label;
     uint32_t bg, fg, muted, accent, heading;
+    uint32_t heading2, heading3, code_bg, code_fg, link, quote, marker, deco;
 };
 
 static const ThemeDef k_themes[] = {
-    {"dark", "黑底白字", 0x000000, 0xffffff, 0xaaaaaa, 0xffffff, 0x7fb4ff},
-    {"light", "白底黑字", 0xffffff, 0x000000, 0x555555, 0x111111, 0x1f4e79},
-    {"contrast", "高对比", 0x000000, 0xffffff, 0xc8c8c8, 0xffffff, 0xffffff},
-    {"sepia", "纸质 Sepia", 0xf4ecd8, 0x4a3f35, 0x9c8b70, 0x8a6b3f, 0x6b4a24},
-    {"solarized_dark", "Solarized 暗", 0x002b36, 0x839496, 0x586e75, 0x268bd2, 0x2aa198},
-    {"solarized_light", "Solarized 亮", 0xfdf6e3, 0x657b83, 0x93a1a1, 0x268bd2, 0x268bd2},
-    {"gruvbox_dark", "Gruvbox 暗", 0x282828, 0xebdbb2, 0x928374, 0xfe8019, 0x83a598},
-    {"gruvbox_light", "Gruvbox 亮", 0xfbf1c7, 0x3c3836, 0x928374, 0xaf3a03, 0x076678},
-    {"nord", "Nord", 0x2e3440, 0xd8dee9, 0x6c7a96, 0x88c0d0, 0x81a1c1},
-    {"dracula", "Dracula", 0x282a36, 0xf8f8f2, 0x6272a4, 0xbd93f9, 0xff79c6},
+    {"dark", "黑底白字", 0x000000, 0xffffff, 0xaaaaaa, 0xffffff, 0x7fb4ff,
+     0x8be9fd, 0xbd93f9, 0xe6c07b, 0x000000, 0x58a6ff, 0x9aa7b8, 0xf5a97f, 0xff79c6},
+    {"light", "白底黑字", 0xffffff, 0x000000, 0x555555, 0x111111, 0x1f4e79,
+     0x00695c, 0x6a1b9a, 0x455a64, 0xffffff, 0x1565c0, 0x5f6368, 0xb45309, 0xc2185b},
+    {"contrast", "高对比", 0x000000, 0xffffff, 0xc8c8c8, 0xffffff, 0xffffff,
+     0xffff00, 0x00ff88, 0xffea00, 0x000000, 0x00e5ff, 0xd0d0d0, 0xffab00, 0xff5e5e},
+    {"sepia", "纸质 Sepia", 0xf4ecd8, 0x4a3f35, 0x9c8b70, 0x8a6b3f, 0x6b4a24,
+     0x8a4b2a, 0x4f6b52, 0xd9c7a0, 0x3a2f25, 0x2f6b8a, 0x857154, 0xb0652a, 0xb03a48},
+    {"solarized_dark", "Solarized 暗", 0x002b36, 0x839496, 0x586e75, 0x268bd2, 0x2aa198,
+     0x6c71c4, 0xb58900, 0xb58900, 0x002b36, 0x268bd2, 0x93a1a1, 0xcb4b16, 0xd33682},
+    {"solarized_light", "Solarized 亮", 0xfdf6e3, 0x657b83, 0x93a1a1, 0x268bd2, 0x268bd2,
+     0x2aa198, 0x6c71c4, 0xd9d1b8, 0x3f4f55, 0x268bd2, 0x6c858a, 0xcb4b16, 0xd33682},
+    {"gruvbox_dark", "Gruvbox 暗", 0x282828, 0xebdbb2, 0x928374, 0xfe8019, 0x83a598,
+     0xd3869b, 0xfabd2f, 0xfabd2f, 0x282828, 0x7daea3, 0xa89984, 0xfe8019, 0xfb4934},
+    {"gruvbox_light", "Gruvbox 亮", 0xfbf1c7, 0x3c3836, 0x928374, 0xaf3a03, 0x076678,
+     0x427b58, 0x8f3f71, 0xd8cc9e, 0x3c3836, 0x076678, 0x7c6f64, 0xaf3a03, 0x9d0006},
+    {"nord", "Nord", 0x2e3440, 0xd8dee9, 0x6c7a96, 0x88c0d0, 0x81a1c1,
+     0xb48ead, 0xa3be8c, 0xebcb8b, 0x2e3440, 0x88c0d0, 0x8f9ab0, 0xd08770, 0xbf616a},
+    {"dracula", "Dracula", 0x282a36, 0xf8f8f2, 0x6272a4, 0xbd93f9, 0xff79c6,
+     0x8be9fd, 0x50fa7b, 0xf1fa8c, 0x282a36, 0x8be9fd, 0x9aa5ce, 0xffb86c, 0xff5555},
 };
 
 static const ThemeDef *theme_def(const std::string &id) {
@@ -109,8 +128,11 @@ static const char *flomo_icon() {
 
 static void apply_theme_values() {
     const ThemeDef &t = *theme_def(g_settings.theme());
-    g_theme = {lv_color_hex(t.bg), lv_color_hex(t.fg), lv_color_hex(t.muted),
-               lv_color_hex(t.accent), lv_color_hex(t.heading)};
+    g_theme = {lv_color_hex(t.bg),    lv_color_hex(t.fg),       lv_color_hex(t.muted),
+               lv_color_hex(t.accent), lv_color_hex(t.heading), lv_color_hex(t.heading2),
+               lv_color_hex(t.heading3), lv_color_hex(t.code_bg), lv_color_hex(t.code_fg),
+               lv_color_hex(t.link), lv_color_hex(t.quote),   lv_color_hex(t.marker),
+               lv_color_hex(t.deco)};
 }
 
 // ===========================================================================
@@ -565,7 +587,7 @@ static std::string hint_for_view() {
 // 一套排版(md_layout)同时供三件事用:碎片摆放、光标定位、输入法候选条锚点 ——
 // 三者出自同一个结果,天然对得上,不会各算各的。
 
-enum { MF_BOLD = 1, MF_UL = 2, MF_HL = 4 };
+enum { MF_BOLD = 1, MF_UL = 2, MF_HL = 4, MF_MARK = 8 };
 
 struct MdRun {
     int lo = 0, hi = 0;   // disp 字节区间
@@ -674,9 +696,9 @@ static MdLine md_parse_line(const std::string &line, int caret_rel) {
         out.map[i] = (int)out.disp.size();
         if((int)i == bullet) {
             out.disp += "\xE2\x80\xA2";   // •(3 字节,占位宽和 "- " 不同没关系,map 兜着)
-            dstyle.push_back(0);
-            dstyle.push_back(0);
-            dstyle.push_back(0);
+            dstyle.push_back(MF_MARK);
+            dstyle.push_back(MF_MARK);
+            dstyle.push_back(MF_MARK);
             out.map[i + 1] = (int)out.disp.size();
             out.map[i + 2] = (int)out.disp.size();
             i += 2;
@@ -913,7 +935,10 @@ static void md_refresh() {
             lv_label_set_text(o, ml.disp.substr((size_t)q.lo, (size_t)(q.hi - q.lo)).c_str());
             lv_obj_set_style_text_decor(o, (q.flags & MF_UL) ? LV_TEXT_DECOR_UNDERLINE
                                                              : LV_TEXT_DECOR_NONE, 0);
-            lv_obj_set_style_text_color(o, (q.flags & MF_HL) ? g_theme.bg : g_theme.fg, 0);
+            lv_color_t color = g_theme.fg;
+            if(q.flags & MF_HL) color = g_theme.bg;
+            else if(q.flags & MF_MARK) color = g_theme.marker;
+            lv_obj_set_style_text_color(o, color, 0);
         }
 
         if(caret_rel >= 0) {
@@ -3027,8 +3052,28 @@ void leave() {
     g_status = nullptr;
     g_status_right = nullptr;
     g_ta = nullptr;
+    g_detail_body = nullptr;
+    g_modal_dlg = nullptr;
+    g_modalKind = 0;
+    g_set_pick = false;
+    g_set_pick_dlg = nullptr;
+    g_set_pick_opts.clear();
+    g_bl_osd = nullptr;
+    g_bl_osd_fill = nullptr;
+    g_bl_osd_pct = nullptr;
+    g_bl_osd_until = 0;
+    g_ime_bar = nullptr;
+    g_ime_head = nullptr;
+    g_ime_cands = nullptr;
+    g_ime_rule = nullptr;
     g_md_view = nullptr;
+    g_md_content = nullptr;
     g_md_caret = nullptr;
+    g_md_labels.clear();
+    g_md_hl_rects.clear();
+    g_md_tap_lines.clear();
+    g_md_caret_x = -1;
+    g_md_caret_y = -1;
     if(lv_obj_t *scr = lv_screen_active()) lv_obj_clean(scr);
 }
 

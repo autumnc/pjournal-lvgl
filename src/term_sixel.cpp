@@ -116,7 +116,10 @@ bool sixel_decode(const char *data, size_t len, size_t max_pixels, uint32_t fg_r
         if((size_t)px + 1 > max_x) max_x = (size_t)px + 1;
     };
     // 一个 sixel 数据字符:6 个竖像素(bit0 在上),占 1 列。置位画当前色,否则留透明。
+    // 每列都先卡住 x:即使 mask==0 不触发 put,重复计数也能让 x 一路涨到溢出。
     auto emit = [&](int mask) {
+        if(oom) return;
+        if((size_t)x >= max_pixels) { oom = true; return; }
         if(mask) {
             const uint32_t argb = pal[cur] | 0xff000000u;
             for(int b = 0; b < 6; ++b)

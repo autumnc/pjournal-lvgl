@@ -5,6 +5,7 @@
 #include "flomo_api.h"
 
 #include <algorithm>
+#include <exception>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -176,11 +177,22 @@ void sync_store(Store &store, std::string &status) {
 
 void worker(Store store) {
     std::string status;
-    sync_store(store, status);
+    try {
+        sync_store(store, status);
+    } catch(const std::exception &e) {
+        status = std::string("同步失败: ") + (e.what() ? e.what() : "内部错误");
+    } catch(...) {
+        status = "同步失败: 内部错误";
+    }
     // 结果发出去之后才放开 busy:主线程看到结果时,下一次同步一定可以安全开始。
     std::lock_guard<std::mutex> lk(g_mu);
-    g_result_store = std::move(store);
-    g_result_status = std::move(status);
+    try {
+        g_result_store = std::move(store);
+        g_result_status = std::move(status);
+    } catch(...) {
+        g_result_store = Store {};
+        g_result_status = "同步失败: 内部错误";
+    }
     g_has_result = true;
     g_busy = false;
 }
@@ -188,37 +200,50 @@ void worker(Store store) {
 void review_worker(std::string token) {
     std::vector<Memo> memos;
     std::string status;
-    if(token.empty()) {
-        status = "未登录 · L 键登录";
-    } else {
-        FlomoApi api(token);
-        ApiResult r = api.daily_review_slugs();
-        if(!r.ok) {
-            status = "今日回顾失败: " + r.message;
+    try {
+        if(token.empty()) {
+            status = "未登录 · L 键登录";
         } else {
-            std::vector<std::string> slugs;
-            const JsonValue *arr = memo_array(r.data);
-            if(!arr && r.data.isArray()) arr = &r.data;
-            if(arr) {
-                for(size_t i = 0; i < arr->size() && (int)slugs.size() < kReviewMax; ++i) {
-                    const JsonValue &item = (*arr)[i];
-                    std::string slug = item.asString();
-                    if(slug.empty()) slug = item["slug"].asString(item["memo_slug"].asString());
-                    if(!slug.empty()) slugs.push_back(slug);
+            FlomoApi api(token);
+            ApiResult r = api.daily_review_slugs();
+            if(!r.ok) {
+                status = "今日回顾失败: " + r.message;
+            } else {
+                std::vector<std::string> slugs;
+                const JsonValue *arr = memo_array(r.data);
+                if(!arr && r.data.isArray()) arr = &r.data;
+                if(arr) {
+                    for(size_t i = 0; i < arr->size() && (int)slugs.size() < kReviewMax; ++i) {
+                        const JsonValue &item = (*arr)[i];
+                        std::string slug = item.asString();
+                        if(slug.empty()) slug = item["slug"].asString(item["memo_slug"].asString());
+                        if(!slug.empty()) slugs.push_back(slug);
+                    }
                 }
+                for(const auto &slug : slugs) {
+                    ApiResult one = api.get_memo(slug);
+                    if(!one.ok) continue;   // 404(已删)和网络抖动都跳过
+                    Memo m = FlomoApi::memo_from_result(one);
+                    if(!m.slug.empty()) memos.push_back(m);
+                }
+                status = "今日回顾 " + std::to_string(memos.size()) + " 条";
             }
-            for(const auto &slug : slugs) {
-                ApiResult one = api.get_memo(slug);
-                if(!one.ok) continue;   // 404(已删)和网络抖动都跳过
-                Memo m = FlomoApi::memo_from_result(one);
-                if(!m.slug.empty()) memos.push_back(m);
-            }
-            status = "今日回顾 " + std::to_string(memos.size()) + " 条";
         }
+    } catch(const std::exception &e) {
+        memos.clear();
+        status = std::string("今日回顾失败: ") + (e.what() ? e.what() : "内部错误");
+    } catch(...) {
+        memos.clear();
+        status = "今日回顾失败: 内部错误";
     }
     std::lock_guard<std::mutex> lk(g_mu);
-    g_review_memos = std::move(memos);
-    g_review_status = std::move(status);
+    try {
+        g_review_memos = std::move(memos);
+        g_review_status = std::move(status);
+    } catch(...) {
+        g_review_memos.clear();
+        g_review_status = "今日回顾失败: 内部错误";
+    }
     g_review_has_result = true;
     g_review_busy = false;
 }
@@ -232,7 +257,13 @@ bool sync_start(const Store &snapshot) {
         g_busy = true;
         g_has_result = false;
     }
-    std::thread(worker, snapshot).detach();
+    try {
+        std::thread(worker, snapshot).detach();
+    } catch(...) {
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_busy = false;
+        return false;
+    }
     return true;
 }
 
@@ -259,7 +290,13 @@ bool review_start(const std::string &token) {
         g_review_busy = true;
         g_review_has_result = false;
     }
-    std::thread(review_worker, token).detach();
+    try {
+        std::thread(review_worker, token).detach();
+    } catch(...) {
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_review_busy = false;
+        return false;
+    }
     return true;
 }
 

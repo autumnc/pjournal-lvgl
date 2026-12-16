@@ -16,6 +16,9 @@ constexpr size_t kSixelMaxPixels = 4u * 1024u * 1024u;
 constexpr size_t kImageBytesCap = 8u * 1024u * 1024u;
 // DCS 载荷(正在收的原始字节)上限,防 ST 迟迟不来时无限涨。
 constexpr size_t kDcsBufCap = 4u * 1024u * 1024u;
+// CSI 参数/中间字节数量上限,防畸形序列把 vector 无限撑大。
+constexpr size_t kMaxCsiParams = 64;
+constexpr size_t kMaxCsiIntermediates = 4;
 
 // 把码位编成 UTF-8。Cell 里存的是码位,画的时候 LVGL 要的是字节串。
 void append_utf8(std::string &out, uint32_t cp) {
@@ -885,10 +888,12 @@ void Vt::handle_byte(uint8_t b) {
 
     case State::CsiEntry:
         if(b >= '0' && b <= '9') {
+            if(_params.size() >= kMaxCsiParams) { _state = State::CsiIgnore; return; }
             _params.push_back(b - '0');
             _param_have_digits = true;
             _state = State::CsiParam;
         } else if(b == ';') {
+            if(_params.size() >= kMaxCsiParams) { _state = State::CsiIgnore; return; }
             _params.push_back(-1);
             _param_have_digits = false;
             _state = State::CsiParam;
@@ -897,6 +902,7 @@ void Vt::handle_byte(uint8_t b) {
             _csi_prefix = (char)b;
             _state = State::CsiParam;
         } else if(b >= 0x20 && b <= 0x2f) {
+            if(_intermediates.size() >= kMaxCsiIntermediates) { _state = State::CsiIgnore; return; }
             _intermediates.push_back((char)b);
             _state = State::CsiIntermediate;
         } else if(b >= 0x40 && b <= 0x7e) {
@@ -916,13 +922,18 @@ void Vt::handle_byte(uint8_t b) {
                 if(v < 0) v = 0;
                 if(v < 65535) v = v * 10 + (b - '0');
             } else {
+                if(_params.size() >= kMaxCsiParams) { _state = State::CsiIgnore; return; }
                 _params.push_back(b - '0');
                 _param_have_digits = true;
             }
         } else if(b == ';') {
-            if(!_param_have_digits) _params.push_back(-1);
+            if(!_param_have_digits) {
+                if(_params.size() >= kMaxCsiParams) { _state = State::CsiIgnore; return; }
+                _params.push_back(-1);
+            }
             _param_have_digits = false;
         } else if(b >= 0x20 && b <= 0x2f) {
+            if(_intermediates.size() >= kMaxCsiIntermediates) { _state = State::CsiIgnore; return; }
             _intermediates.push_back((char)b);
             _state = State::CsiIntermediate;
         } else if(b >= 0x40 && b <= 0x7e) {
@@ -938,6 +949,7 @@ void Vt::handle_byte(uint8_t b) {
 
     case State::CsiIntermediate:
         if(b >= 0x20 && b <= 0x2f) {
+            if(_intermediates.size() >= kMaxCsiIntermediates) { _state = State::CsiIgnore; return; }
             _intermediates.push_back((char)b);
         } else if(b >= 0x40 && b <= 0x7e) {
             if(!_param_have_digits && !_params.empty()) _params.push_back(-1);
@@ -980,6 +992,7 @@ void Vt::handle_byte(uint8_t b) {
         if(b == 0x1b) { _state = State::DcsEsc; return; }
         if((b >= '0' && b <= '9') || b == ';' || (b >= 0x3c && b <= 0x3f)) return;
         if(b >= 0x20 && b <= 0x2f) {
+            if(_intermediates.size() >= kMaxCsiIntermediates) { _state = State::DcsIgnore; return; }
             _intermediates.push_back((char)b);
             return;
         }

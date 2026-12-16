@@ -9,7 +9,7 @@
 // 竖排以「格」为最小单位:一行先分解为格子(Markdown 关闭时每 UTF-8 字符一格,
 // 开启时块标记替换为等价符号、成对行内标记整段隐藏),列 = 连续 rowsPerCol 个格。
 // 光标/导航按格索引映射,字节只存在于格的 [start,end) 区间内。
-enum class VerticalCellKind { Normal, Heading, Muted, Rule };
+enum class VerticalCellKind { Normal, Heading, Muted, Rule, Quote };
 
 struct VerticalCell {
     int start = 0;      // 原始行内字节起点
@@ -18,6 +18,7 @@ struct VerticalCell {
     VerticalCellKind kind = VerticalCellKind::Normal;
     bool foldMark = false;  // 折叠标志格
     MdStyle style;          // 行内粗体/斜体/删除线
+    int headingLevel = 0;   // 标题层级(1-6),非标题为 0
 };
 
 struct VerticalCol {
@@ -54,7 +55,8 @@ std::vector<char> vertical_fold_hidden(const std::vector<std::string> &lines,
 VerticalData build_vertical_data(const std::vector<std::string> &lines, int rows_per_col,
                                  const std::vector<char> *hidden_lines, bool md_on,
                                  const std::set<int> *folded,
-                                 int cursor_line = -1, int cursor_byte = -1);
+                                 int cursor_line = -1, int cursor_byte = -1,
+                                 bool first_line_indent = false);
 
 // bytePos 落在行内第几个格(行尾 → 格总数)。
 int vertical_cell_row(const std::vector<VerticalCell> &cells, int byte_pos);
