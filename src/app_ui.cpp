@@ -3,6 +3,7 @@
 #include "backlight.h"
 #include "clip_history.h"
 #include "clip_web.h"
+#include "dict_screen.h"
 #include "file_manager_server.h"
 #include "flomo_screen.h"
 #include "font_manager.h"
@@ -64,6 +65,7 @@ enum class Screen {
     Gtd,
     Outline,
     Flomo,
+    DictApp,
     Terminal,
     Sync,
     SettingText,
@@ -148,9 +150,10 @@ static const Action k_actions[] = {
     {'w', "同步WebDAV", LV_SYMBOL_UPLOAD, Screen::Sync},
     {'t', "写作计划", "\xEE\x9A\x9C", Screen::Gtd},             // U+E69C 勾选框
     {'o', "大纲写作", "\xF3\xB0\x88\x9A", Screen::Outline},      // U+F021A 便签
-    {'a', "问 ai", "\xF3\xB1\xAB\xB4", Screen::AiChat},    // U+F1AF4
+    {'a', "ai对话", "\xF3\xB1\xAB\xB4", Screen::AiChat},    // U+F1AF4
     {'n', "浮墨笔记", "\xF3\xB1\xAB\xB1", Screen::Flomo},   // U+F1AF1
-    {'c', "终端", "\xEF\x84\xA0", Screen::Terminal},        // U+F120
+    {'d', "词典", "\xF3\xB0\xBA\x84", Screen::DictApp},    // U+F0E84
+    {'c', "终端", "\xEE\x9E\x95", Screen::Terminal},        // U+E795
     {'s', "设置", LV_SYMBOL_SETTINGS, Screen::Settings},
     {'?', "使用说明", "\xF3\xB0\x9E\x8B", Screen::Help},      // U+F078B
 };
@@ -561,7 +564,7 @@ static std::string g_polish_result;          // 润色结果
 static std::string g_polish_instr_text;      // 用户补充的优化指令
 static bool g_polish_is_sel = false;         // 是否润色选区
 
-// AI 聊天(Ctrl+W / 主界面 a):多会话 + 后台请求。会话常驻内存,关窗/切屏都不丢,
+// AI 聊天(Alt+C / 主界面 a):多会话 + 后台请求。会话常驻内存,关窗/切屏都不丢,
 // 但进程退出即清空(暂不落盘)。
 struct AiChatTurn {
     std::string role;  // "user" / "assistant"
@@ -589,7 +592,7 @@ static AiChatSession &ai_cur() {
 struct AiChatState {
     bool open = false;
     bool pending = false;       // 已发出请求,等后台线程回话
-    bool fullscreen = false;    // 主界面进入时为整屏,编辑器 Ctrl+W 为浮窗
+    bool fullscreen = false;    // 主界面进入时为整屏,编辑器 Alt+C 为浮窗
     bool ime_saved = false;
     std::string context;        // 打开时抓的选区/正文,作为 system 上下文
     std::string context_label;  // "选区" / "全文" / 空
@@ -1036,6 +1039,7 @@ static std::atomic<bool> g_should_quit{false};
 static std::atomic<bool> g_reload_requested{false};
 static lv_font_t *g_ui_font = nullptr;
 static lv_font_t *g_icon_font = nullptr;
+static lv_font_t *g_term_icon_font = nullptr;  // 终端图标字形偏小,单独放大一档
 static lv_font_t *g_cal_font = nullptr;static lv_font_t *g_editor_font = nullptr;
 static lv_font_t *g_editor_bold_font = nullptr;    // 真粗体字体;未配置为 nullptr(改用描两遍)
 static lv_font_t *g_editor_italic_font = nullptr;  // 真斜体字体;未配置为 nullptr
@@ -1053,12 +1057,12 @@ static const char *flomo_menu_icon() {
     return LV_SYMBOL_FILE;
 }
 
-// 终端图标 U+F120;设备上的旧字体缺这个字形时退回便签,再退回键盘,主菜单上
+// 终端图标 U+E795;设备上的旧字体缺这个字形时退回便签,再退回键盘,主菜单上
 // 不留豆腐块。
 static const char *terminal_menu_icon() {
     const lv_font_t *font = g_icon_font ? g_icon_font : LV_FONT_DEFAULT;
     lv_font_glyph_dsc_t dsc {};
-    if(lv_font_get_glyph_dsc(font, &dsc, 0xF120, 0)) return "\xEF\x84\xA0";
+    if(lv_font_get_glyph_dsc(font, &dsc, 0xE795, 0)) return "\xEE\x9E\x95";
     if(lv_font_get_glyph_dsc(font, &dsc, 0xF249, 0)) return "\xef\x89\x89";
     return LV_SYMBOL_KEYBOARD;
 }
@@ -1072,8 +1076,18 @@ static const char *template_menu_icon() {
     return LV_SYMBOL_FILE;
 }
 
+// 词典图标 U+F0E84;旧字体缺字形时退回 U+F02E 打开的书。
+static const char *dict_menu_icon() {
+    const lv_font_t *font = g_icon_font ? g_icon_font : LV_FONT_DEFAULT;
+    lv_font_glyph_dsc_t dsc {};
+    if(lv_font_get_glyph_dsc(font, &dsc, 0xF0E84, 0)) return "\xF3\xB0\xBA\x84";
+    if(lv_font_get_glyph_dsc(font, &dsc, 0xF02E, 0)) return "\xEF\x80\xAE";
+    return LV_SYMBOL_FILE;
+}
+
 static const char *action_menu_icon(const Action &a) {
     if(a.screen == Screen::Flomo) return flomo_menu_icon();
+    if(a.screen == Screen::DictApp) return dict_menu_icon();
     if(a.screen == Screen::Terminal) return terminal_menu_icon();
     if(a.screen == Screen::Editor && a.key == 'm') return template_menu_icon();
     return a.symbol;
@@ -1154,6 +1168,10 @@ static void ai_chat_open(bool fullscreen);
 static bool ai_chat_key(int key);
 static void ai_chat_status(const std::string &text);
 static void render_ai_chat();
+static void quick_dict_open();
+static void quick_dict_close();
+static void quick_dict_handle_key(int key);
+static bool g_quick_dict_ime_saved = false;
 
 // 编辑模式四选一:正常 / 打字机 / 聚焦 / 打字机聚焦。聚焦那两种只是在打字机之上多盖一层
 // 暗化罩,所以拆成两个谓词,typing 相关的代码照旧只问 editor_typewriter()。
@@ -2291,6 +2309,14 @@ static void base_style(lv_obj_t *obj) {
     lv_obj_set_style_outline_width(obj, 0, 0);
 }
 
+// root 的界面字体只挂在 g_style 上。词典/浮墨等屏会清掉 root 的样式,
+// 回到主界面重绘时得把 g_style 重新挂上,否则标签继承不到字体,中文变豆腐块。
+static void apply_root_style() {
+    if(!g_root) return;
+    lv_obj_remove_style_all(g_root);
+    lv_obj_add_style(g_root, &g_style, 0);
+}
+
 static constexpr int k_ui_ref_font = 27;
 
 static int ui_px(int v) {
@@ -2485,6 +2511,7 @@ void app_ui_reload_font() {
     if(!g_fonts.supports_cjk(ui_path)) ui_path = g_fonts.default_font_path();
     g_ui_font = g_fonts.load(ui_path, g_settings.ui_font_size());
     g_icon_font = g_fonts.load(ui_path, main_icon_font_size());
+    g_term_icon_font = g_fonts.load(ui_path, main_icon_font_size() * 5 / 4);
     g_cal_font = g_fonts.load(ui_path, calendar_font_size());
     g_ime_font = g_fonts.load(ui_path, g_settings.ime_font_size());
     // 候选分页是按字形宽度算好的,字号一换就得作废重排
@@ -2519,7 +2546,8 @@ void app_ui_reload_font() {
     lv_style_set_bg_opa(&g_style, LV_OPA_COVER);
     lv_style_set_text_color(&g_style, g_theme.fg);
     if(font) lv_style_set_text_font(&g_style, font);
-    if(g_root) lv_obj_add_style(g_root, &g_style, 0);
+    // 浮墨屏自己管 root 样式,别在这时候抢过去。
+    if(g_screen != Screen::Flomo) apply_root_style();
 }
 
 void app_ui_reload_theme() {
@@ -2529,6 +2557,10 @@ void app_ui_reload_theme() {
 }
 
 static void clear_root() {
+    if(dictapp::quick_active()) {
+        dictapp::quick_close();
+        g_linux_ime.set_active(g_quick_dict_ime_saved);
+    }
     lv_obj_clean(g_root);
     g_status = nullptr;
     g_status_right = nullptr;
@@ -2610,6 +2642,7 @@ static void clear_root() {
     g_vt_box_rects.clear();
     g_vt_deco_rects.clear();
     g_ed_sel_anchor = -1;
+    apply_root_style();
     base_style(g_root);
 }
 
@@ -2632,6 +2665,9 @@ static void draw_status_bar(const std::string &left = "", bool align_right = fal
 }
 
 static lv_obj_t *active_textarea() {
+    if(dictapp::quick_active()) {
+        if(lv_obj_t *qta = dictapp::quick_textarea()) return qta;
+    }
     if(g_ai_chat.input) return g_ai_chat.input;
     if(g_polish_instr) return g_polish_instr;
     if(g_search_input) return g_search_input;
@@ -3062,6 +3098,43 @@ static void update_ime_bar() {
     refresh_ime_status();
 }
 
+static void quick_dict_open() {
+    if(dictapp::quick_active() || !g_editor) return;
+    g_linux_ime.cancel_composition();
+    g_quick_dict_ime_saved = g_linux_ime.active();
+    g_linux_ime.set_active(true);
+    if(!dictapp::quick_open(g_root)) {
+        g_linux_ime.set_active(g_quick_dict_ime_saved);
+        return;
+    }
+    update_ime_bar();
+}
+
+static void quick_dict_close() {
+    if(!dictapp::quick_active()) return;
+    if(g_linux_ime.composing()) g_linux_ime.cancel_composition();
+    dictapp::quick_close();
+    g_linux_ime.set_active(g_quick_dict_ime_saved);
+    if(g_editor) lv_group_focus_obj(g_editor);
+    update_ime_bar();
+    set_status(editor_status_text());
+}
+
+static void quick_dict_handle_key(int key) {
+    if(!dictapp::quick_active()) return;
+    if(key == 27 && g_linux_ime.composing()) {
+        g_linux_ime.cancel_composition();
+        update_ime_bar();
+        return;
+    }
+    if(key == 27 || key == KEY_ALT_D) {
+        quick_dict_close();
+        return;
+    }
+    dictapp::quick_handle_key(key);
+    update_ime_bar();
+}
+
 static int g_main_ymd = 0;
 
 static int local_ymd() {
@@ -3223,6 +3296,8 @@ static void render_main() {
         // 图标字号大,PUA 字形在字宽里靠左、墨迹还可能比字宽宽,得铺满框再按墨迹居中
         lv_obj_t *sym = label_raw(icon, sym_txt, 0, 0, icon_w);
         if(g_icon_font) lv_obj_set_style_text_font(sym, g_icon_font, 0);
+        if(a.screen == Screen::Terminal && g_term_icon_font)
+            lv_obj_set_style_text_font(sym, g_term_icon_font, 0);
         lv_obj_set_style_text_align(sym, LV_TEXT_ALIGN_CENTER, 0);
         center_ink(sym, sym_txt);
         if(sel_i == g_main_sel) lv_obj_set_style_text_color(sym, g_theme.bg, 0);
@@ -5612,8 +5687,9 @@ static const HelpLine k_help_main[] = {
     {kHelpKey, "w", "同步到 WebDAV"},
     {kHelpKey, "t", "写作计划（GTD）"},
     {kHelpKey, "o", "大纲写作"},
-    {kHelpKey, "a", "问 AI：全屏对话"},
+    {kHelpKey, "a", "ai对话：全屏对话"},
     {kHelpKey, "n", "浮墨笔记"},
+    {kHelpKey, "d", "词典"},
     {kHelpKey, "c", "终端"},
     {kHelpKey, "s", "设置"},
     {kHelpSection, nullptr, "状态栏"},
@@ -5670,7 +5746,8 @@ static const HelpLine k_help_editor[] = {
     {kHelpSection, nullptr, "智能功能"},
     {kHelpKey, "Ctrl+P", "生成写作提示（日记模式）"},
     {kHelpKey, "Ctrl+O", "AI 润色；有选区时只润色选区"},
-    {kHelpKey, "Ctrl+W", "问 AI，带上当前选区或正文"},
+    {kHelpKey, "Alt+C", "ai对话，带上当前选区或正文"},
+    {kHelpKey, "Alt+D", "浮窗查词典，Esc 返回"},
     {kHelpKey, "Ctrl+F", "发送到 Flomo"},
     {kHelpKey, "Alt+W", "模板日记获取天气，填入 {{weather}}"},
     {kHelpKey, "单击Menu", "打开快捷菜单；有选区时打开编辑菜单"},
@@ -5821,7 +5898,8 @@ static const HelpLine k_help_ai[] = {
      "通过 DeepSeek 提供写作提示、润色和问答，需要在设置里填写 Deepseek Key。"},
     {kHelpSection, nullptr, "打开方式"},
     {kHelpKey, "a", "主界面全屏聊天"},
-    {kHelpKey, "Ctrl+W", "编辑器内浮窗，带入当前选区或正文"},
+    {kHelpKey, "Alt+C", "编辑器内 ai对话 浮窗，带入当前选区或正文"},
+    {kHelpKey, "Alt+D", "编辑器中浮窗查词典，Esc 返回"},
     {kHelpKey, "Ctrl+P", "按个人设置生成写作提示"},
     {kHelpKey, "Ctrl+O", "润色全文或选区"},
     {kHelpSection, nullptr, "聊天"},
@@ -5858,6 +5936,14 @@ static const HelpLine k_help_flomo[] = {
     {kHelpKey, "l / L", "邮箱登录 / Token 登录"},
     {kHelpKey, "h", "浮墨自己的帮助"},
     {kHelpKey, "Ctrl+S", "保存"},
+    {kHelpSection, nullptr, "词典"},
+    {kHelpKey, "d", "主界面打开词典"},
+    {kHelpKey, "Enter", "查词 / 打开选中的词典"},
+    {kHelpKey, "↑ ↓ / j k", "上下滚动 / 移动"},
+    {kHelpKey, "PgUp PgDn / h l", "上下翻页"},
+    {kHelpKey, "+ / -", "词条正文放大 / 缩小字号"},
+    {kHelpKey, "Tab / 1 2 3", "切换搜索 / 词典库 / 设置"},
+    {kHelpKey, "Esc", "返回上一层；搜索页再按返回主界面"},
     {kHelpSection, nullptr, "终端"},
     {kHelpKey, "F10", "终端菜单：返回主菜单 / 设置 / 清屏 / 快捷键"},
     {kHelpKey, "Shift+↑↓", "回看输出"},
@@ -5925,7 +6011,8 @@ static const HelpLine k_help_shortcuts[] = {
     {kHelpKey, "Alt+O", "大纲目录"},
     {kHelpKey, "Ctrl+E", "文件面板"},
     {kHelpKey, "Ctrl+Y", "版本历史"},
-    {kHelpKey, "Ctrl+O/W", "AI 润色 / 问 AI"},
+    {kHelpKey, "Ctrl+O / Alt+C", "AI 润色 / ai对话"},
+    {kHelpKey, "Alt+D", "浮窗查词典"},
     {kHelpKey, "Ctrl+F", "发送到 Flomo"},
     {kHelpKey, "Ctrl+P", "生成写作提示"},
     {kHelpKey, "Alt+W", "获取天气"},
@@ -6141,6 +6228,7 @@ static void render() {
     case Screen::Gtd: render_gtd(); break;
     case Screen::Outline: render_outline(); break;
     case Screen::Flomo: flomo::render(); break;
+    case Screen::DictApp: dictapp::render(); break;
     case Screen::Terminal: terminal::render(); break;
     case Screen::Sync: render_sync(); break;
     case Screen::SettingText: render_setting_text(); break;
@@ -6201,6 +6289,8 @@ static void goto_screen(Screen s) {
     g_prev_screen = g_screen;
     // 离开浮墨屏时先让它收尾(关输入法、落盘、清屏),它自己清掉的是同一个 root。
     if(g_screen == Screen::Flomo && s != Screen::Flomo) flomo::leave();
+    // 离开词典屏时收画布、清 root、关输入法(词典自己的状态留着,下次进来接着用)。
+    if(g_screen == Screen::DictApp && s != Screen::DictApp) dictapp::leave();
     // 终端离开即关闭 shell 会话(用户选的),再进来是全新的一只。
     if(g_screen == Screen::Terminal && s != Screen::Terminal) terminal::leave();
     // 离开全屏聊天页:收掉会话状态并恢复输入法,后台结果之后到达也没人收。
@@ -6211,6 +6301,10 @@ static void goto_screen(Screen s) {
         g_ai_focus_list = false;
         g_ai_pending_idx = -1;  // 后台结果之后到达也没人收
         g_linux_ime.set_active(g_ai_chat.ime_saved);
+    }
+    if(g_screen == Screen::Editor && s != Screen::Editor && dictapp::quick_active()) {
+        dictapp::quick_close();
+        g_linux_ime.set_active(g_quick_dict_ime_saved);
     }
     // 离开编辑器时把「大纲正文文件」的路径收回来(进入时保留,供编辑器读取)。
     bool back_from_outline_file = false;
@@ -6292,6 +6386,11 @@ static void goto_screen(Screen s) {
         // 浮墨屏自己画 root,app_ui 的背光浮层指针会变成野指针,先进来收掉。
         if(g_bl_osd_until) backlight_osd_hide();
         flomo::create();
+    }
+    if(s == Screen::DictApp) {
+        // 词典屏同样自己画 root,先收掉 app_ui 的背光浮层。
+        if(g_bl_osd_until) backlight_osd_hide();
+        dictapp::create();
     }
     if(s == Screen::Terminal) {
         // 终端同样自己画 root。
@@ -6548,7 +6647,13 @@ static bool handle_file_panel_key(int key) {
 }
 
 static void insert_utf8(const std::string &s) {
+    if(dictapp::quick_active()) {
+        dictapp::quick_insert_utf8(s);
+        update_ime_bar();
+        return;
+    }
     if(g_screen == Screen::Flomo) { flomo::insert_utf8(s); return; }
+    if(g_screen == Screen::DictApp) { dictapp::insert_utf8(s); return; }
     if(g_screen == Screen::Terminal) { terminal::insert_utf8(s); return; }
     if(g_screen == Screen::Editor && g_editor && utf8_valid(s)) lv_textarea_add_text(g_editor, s.c_str());
     if(g_screen == Screen::SettingText && g_setting_text && utf8_valid(s)) lv_textarea_add_text(g_setting_text, s.c_str());
@@ -11109,7 +11214,7 @@ static bool polish_panel_key(int key) {
 }
 
 // ---------------------------------------------------------------------------
-// AI 聊天:编辑器里 Ctrl+W(快捷菜单「问 AI」)。浮窗底部输入框,Enter 发给
+// AI 聊天:编辑器里 Alt+C(快捷菜单「ai对话」)。浮窗底部输入框,Enter 发给
 // DeepSeek;请求跑在后台线程,主循环 tick 里回收结果,等待时界面不冻。
 // 打开时会抓当前选区(没有选区就整篇正文)作为上下文一起发过去。
 // ---------------------------------------------------------------------------
@@ -11480,7 +11585,7 @@ static void ai_chat_open(bool fullscreen) {
     g_ai_chat.panel = box(g_root, 60, 30, 904, 496, false);
     lv_obj_set_style_bg_color(g_ai_chat.panel, g_theme.bg, 0);
     lv_obj_set_style_border_width(g_ai_chat.panel, 2, 0);
-    label(g_ai_chat.panel, "问 ai", 8, 8, 300, 32);
+    label(g_ai_chat.panel, "ai对话", 8, 8, 300, 32);
     if(!g_ai_chat.context_label.empty()) {
         lv_obj_t *ctx = label(g_ai_chat.panel, "上下文: " + g_ai_chat.context_label, 440, 8, 450, 32);
         lv_obj_set_style_text_align(ctx, LV_TEXT_ALIGN_RIGHT, 0);
@@ -11526,7 +11631,7 @@ static void render_ai_chat() {
     g_ai_chat.pending = keep_pending;
     g_ai_pending_idx = keep_idx;
     const int w = screen_w() - 16;
-    label(g_root, "问 ai", 8, 8, 300, 32);
+    label(g_root, "ai对话", 8, 8, 300, 32);
     if(!g_ai_chat.context_label.empty()) {
         lv_obj_t *ctx = label(g_root, "上下文: " + g_ai_chat.context_label, screen_w() - 8 - 450, 8, 450, 32);
         lv_obj_set_style_text_align(ctx, LV_TEXT_ALIGN_RIGHT, 0);
@@ -12119,6 +12224,8 @@ static void handle_editor_keys(int key) {
         else if(key >= 32 && key < 127) lv_textarea_add_char(fld, (uint32_t)key);
         return;
     }
+    if(key == KEY_ALT_C) { ai_chat_open(false); return; }
+    if(key == KEY_ALT_D) { quick_dict_open(); return; }
     // Alt+O → 打开大纲目录;Ctrl+M → 即时开关 Markdown 渲染。放在输入法之前,
     // 这两个专用键码不会被输入法当普通按键处理。
     if(key == KEY_TOC) { editor_toc_open(); return; }
@@ -12275,7 +12382,6 @@ static void handle_editor_keys(int key) {
         return;
     }
     if(key == 0x0F) { polish_begin(); return; }
-    if(key == 0x17) { ai_chat_open(false); return; }   // Ctrl+W 问 AI
     if(key == 0x01 && g_editor) { g_ed_sel_anchor = 0; lv_textarea_set_cursor_pos(g_editor, LV_TEXTAREA_CURSOR_LAST); return; }
     if(key == 0x03 && g_editor) {
         if(g_ed_sel_anchor >= 0) {
@@ -12742,7 +12848,12 @@ static void clip_menu_open() {
 // 把一条历史粘贴进当前输入目标。单行输入框先把多行压平。
 static void clip_paste_active(const std::string &text) {
     if(text.empty()) return;
+    if(dictapp::quick_active()) {
+        if(dictapp::quick_paste_text(text)) update_ime_bar();
+        return;
+    }
     if(g_screen == Screen::Flomo) { flomo::paste_text(text); return; }
+    if(g_screen == Screen::DictApp) { dictapp::paste_text(text); return; }
     if(g_screen == Screen::Terminal) { terminal::insert_utf8(text); return; }
     lv_obj_t *ta = active_textarea();
     if(!ta) return;
@@ -12838,6 +12949,7 @@ enum class ShortcutAction {
     Prompt,
     Polish,
     AiChat,
+    DictLookup,
     Weather,
     FileManager,
     Help,
@@ -12886,6 +12998,7 @@ static bool shortcut_menu_allowed() {
     if(g_editor_exit_asking) return false;
     if(g_toc.active) return false;
     if(g_search_panel || g_polish_panel || g_ai_chat.open || g_file_panel_state.active) return false;
+    if(dictapp::quick_active()) return false;
     if(g_settings.letterSelKey() == "lwin" && g_linux_ime.active() &&
        g_linux_ime.letter_sel_tap_available())
         return false;
@@ -12933,7 +13046,8 @@ static void sc_build() {
         sc_add(ShortcutAction::Prompt, "AI 提示词", "Ctrl+P");
     if(editor_has_selection()) sc_add(ShortcutAction::Polish, "AI 润色(选区)", "Ctrl+O");
     else if(!editor_is_empty()) sc_add(ShortcutAction::Polish, "AI 润色", "Ctrl+O");
-    sc_add(ShortcutAction::AiChat, "问 ai", "Ctrl+W");
+    sc_add(ShortcutAction::AiChat, "ai对话", "Alt+C");
+    sc_add(ShortcutAction::DictLookup, "查词典", "Alt+D");
     if(g_template_journal) sc_add(ShortcutAction::Weather, "获取天气", "Alt+W");
     if(!g_file_edit_path.empty()) sc_add(ShortcutAction::FileManager, "文件管理器", "Ctrl+E");
     sc_add(ShortcutAction::Help, "帮助", "Ctrl+?");
@@ -13023,7 +13137,7 @@ static void draw_shortcut_menu() {
             lv_obj_remove_flag(thumb, LV_OBJ_FLAG_SCROLLABLE);
         }
     }
-    menu_text(panel, "↑↓ 选择  Enter 执行  Esc 关闭",
+    menu_text(panel, "↑↓ 选择  Enter/快捷键 执行  Esc 关闭",
               inner_x, panel_h - pad - row_h, inner_w, row_h, false, true);
 }
 
@@ -13043,6 +13157,39 @@ static void shortcut_menu_open() {
     g_sc_active = true;
     g_sc_layer = nullptr;
     draw_shortcut_menu();
+}
+
+static ShortcutAction shortcut_action_from_key(int key) {
+    switch(key) {
+    case 0x13: return ShortcutAction::Save;
+    case KEY_WIN_V: return ShortcutAction::Clipboard;
+    case KEY_ALT_I: return ShortcutAction::Inspiration;
+    case 0x06: return ShortcutAction::Flomo;
+    case KEY_SEARCH: return ShortcutAction::Search;
+    case KEY_TOC: return ShortcutAction::Outline;
+    case KEY_MD_TOGGLE: return ShortcutAction::MarkdownToggle;
+    case 0x19: return ShortcutAction::History;
+    case 0x10: return ShortcutAction::Prompt;
+    case 0x0F: return ShortcutAction::Polish;
+    case KEY_ALT_C: return ShortcutAction::AiChat;
+    case KEY_ALT_D: return ShortcutAction::DictLookup;
+    case KEY_ALT_W: return ShortcutAction::Weather;
+    case 0x05: return ShortcutAction::FileManager;
+    case KEY_HELP: return ShortcutAction::Help;
+    case 0x11: return ShortcutAction::Exit;
+    case 0x02: return ShortcutAction::Bold;
+    case KEY_CTRL_I: return ShortcutAction::Italic;
+    case 0x15: return ShortcutAction::Underline;
+    case KEY_CTRL_H: return ShortcutAction::Highlight;
+    case KEY_INLINE_CODE: return ShortcutAction::Code;
+    case KEY_STRIKE: return ShortcutAction::Strike;
+    case 0x0C: return ShortcutAction::Link;
+    case 0x18: return ShortcutAction::Cut;
+    case 0x03: return ShortcutAction::Copy;
+    case 0x16: return ShortcutAction::Paste;
+    case 0x01: return ShortcutAction::SelectAll;
+    default: return ShortcutAction::None;
+    }
 }
 
 static ShortcutAction shortcut_menu_handle(int key) {
@@ -13066,6 +13213,15 @@ static ShortcutAction shortcut_menu_handle(int key) {
         if(g_sc_sel >= 0 && g_sc_sel < g_sc_count) act = g_sc_items[g_sc_sel].action;
         shortcut_menu_close();
         return act;
+    }
+    // 菜单里列出的快捷键直接执行对应项,不用先移光标再 Enter。
+    const ShortcutAction keyed = shortcut_action_from_key(key);
+    if(keyed != ShortcutAction::None) {
+        for(int i = 0; i < g_sc_count; ++i) {
+            if(g_sc_items[i].action != keyed) continue;
+            shortcut_menu_close();
+            return keyed;
+        }
     }
     // 其余按键吞掉,避免菜单开着时触发底层界面的快捷键。
     return ShortcutAction::None;
@@ -13421,7 +13577,8 @@ static void handle_key(int key) {
         case ShortcutAction::History: handle_key(0x19); break;
         case ShortcutAction::Prompt: handle_key(0x10); break;
         case ShortcutAction::Polish: handle_key(0x0F); break;
-        case ShortcutAction::AiChat: handle_key(0x17); break;
+        case ShortcutAction::AiChat: handle_key(KEY_ALT_C); break;
+        case ShortcutAction::DictLookup: handle_key(KEY_ALT_D); break;
         case ShortcutAction::Weather: start_weather_fetch(false); break;
         case ShortcutAction::FileManager: handle_key(0x05); break;
         case ShortcutAction::Help: handle_key(KEY_HELP); break;
@@ -13443,6 +13600,7 @@ static void handle_key(int key) {
     }
     if(g_wifi_popup.active) { wifi_popup_handle(key); return; }
     if(key == 0x11) { quit_begin(); return; }
+    if(dictapp::quick_active()) { quick_dict_handle_key(key); return; }
     // F11(半角/全角)在非终端模式下是 WiFi 电源快捷开关;终端里继续转发给 shell。
     if(key == KEY_F11 && g_screen != Screen::Terminal) { wifi_popup_open(); return; }
     // 大纲目录是模态浮层:开着时所有按键归它,别让全局快捷键(剪贴板/灵感/输入法)
@@ -13458,6 +13616,8 @@ static void handle_key(int key) {
     // 浮墨屏自己处理所有键(含背光 OSD、输入法修饰键);Ctrl+Q 已在上面分流。
     // 它每帧 launder root,绝不能让 app_ui 的 OSD/退出框指针活到那一屏里。
     if(g_screen == Screen::Flomo) { flomo::handle_key(key); return; }
+    // 词典屏同样自己处理所有键(背光 OSD、输入法修饰键、各页内导航)。
+    if(g_screen == Screen::DictApp) { dictapp::handle_key(key); return; }
     // 终端自己处理所有键(含 F10 菜单、输入法键、背光和回看)。
     if(g_screen == Screen::Terminal) { terminal::handle_key(key); return; }
     if(key == KEY_BACKLIGHT_UP || key == KEY_BACKLIGHT_DOWN) {
@@ -13523,6 +13683,7 @@ static void handle_key(int key) {
     case Screen::Dict: handle_dict(key); break;
     case Screen::FileMgr: handle_filemgr(key); break;
     case Screen::Flomo: break;   // 已在前面整键转给 flomo::handle_key
+    case Screen::DictApp: break;  // 同上,已转给 dictapp::handle_key
     case Screen::Terminal: break;  // 同上,已转给 terminal::handle_key
     case Screen::Help: break;
     case Screen::AiChat: break;  // 已在前面整键转给 ai_chat_key
@@ -13627,6 +13788,7 @@ extern "C" void app_ui_handle_key(int key) {
 }
 
 extern "C" void app_ui_request_quit() {
+    dictapp::shutdown();
     g_should_quit = true;
 }
 
@@ -13663,6 +13825,7 @@ bool app_ui_should_quit() {
 }
 
 void app_ui_request_reload() {
+    dictapp::shutdown();
     g_reload_requested = true;
     g_should_quit = true;
 }
@@ -13693,6 +13856,9 @@ void app_ui_tick() {
     // WiFi 管理页/电源开关的后台任务;放在浮层return之后,render 不会砸掉浮层。
     // 也要在浮墨/终端提前return之前跑:F11 电源浮窗在浮墨屏上也能开。
     wifi_poll();
+    // 词典屏的后台装载也靠这里推进;不在词典屏时同样排空它的闭包队列,免得堆着。
+    dictapp::tick();
+    if(g_screen == Screen::DictApp) return;
     if(g_screen == Screen::Flomo) { flomo::tick(); return; }
     if(g_screen == Screen::Terminal) { terminal::tick(); return; }
     // AI 聊天:后台请求跑完的结果回到主线程再贴进浮窗(浮窗已关就丢弃)。

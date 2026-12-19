@@ -109,16 +109,118 @@ pjournal_embed_binary(${CMAKE_CURRENT_SOURCE_DIR}/Templates/马伯庸日记模�
 add_compile_definitions(LV_CONF_INCLUDE_SIMPLE)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
-set(FT_DISABLE_ZLIB TRUE CACHE BOOL "" FORCE)
+# 词典的内嵌字体是 woff/woff2,FreeType 要开 zlib 与 brotli 才认这两类容器。
+# 老的纯静态 build-arm 没给 CMAKE_SYSROOT,find_package 只会在主机/默认工具链
+# 路径里找,这里直接指向目标 rootfs 里那两份 .a。
+if(CMAKE_CROSSCOMPILING AND NOT CMAKE_SYSROOT)
+    if(NOT ZLIB_LIBRARY AND EXISTS "${PJOURNAL_SYSROOT}/usr/lib/libz.a")
+        set(ZLIB_INCLUDE_DIR "${PJOURNAL_SYSROOT}/usr/include")
+        set(ZLIB_INCLUDE_DIRS "${PJOURNAL_SYSROOT}/usr/include")
+        set(ZLIB_LIBRARY "${PJOURNAL_SYSROOT}/usr/lib/libz.a")
+    endif()
+    if(NOT BROTLIDEC_LIBRARIES AND EXISTS "${PJOURNAL_SYSROOT}/usr/lib/libbrotlidec.a")
+        set(BROTLIDEC_INCLUDE_DIRS "${PJOURNAL_SYSROOT}/usr/include")
+        set(BROTLIDEC_LIBRARIES "${PJOURNAL_SYSROOT}/usr/lib/libbrotlidec.a")
+        set(PJOURNAL_BROTLICOMMON_LIB "${PJOURNAL_SYSROOT}/usr/lib/libbrotlicommon.a"
+            CACHE FILEPATH "" FORCE)
+    endif()
+endif()
+set(FT_DISABLE_ZLIB FALSE CACHE BOOL "" FORCE)
 set(FT_DISABLE_BZIP2 TRUE CACHE BOOL "" FORCE)
 # CBDT/CBLC 彩色 emoji(NotoColorEmoji)的位图是 PNG 压缩的,关掉 PNG 就解不出来。
 set(FT_DISABLE_PNG FALSE CACHE BOOL "" FORCE)
 set(FT_DISABLE_HARFBUZZ TRUE CACHE BOOL "" FORCE)
-set(FT_DISABLE_BROTLI TRUE CACHE BOOL "" FORCE)
+set(FT_DISABLE_BROTLI FALSE CACHE BOOL "" FORCE)
 add_subdirectory(third_party/freetype EXCLUDE_FROM_ALL)
+
+# FreeType 的 FindBrotliDec 只给了 libbrotlidec,解码器还要 libbrotlicommon 的
+# 符号。静态链时没有人替我们带进来,点名补上。
+if(NOT FT_DISABLE_BROTLI)
+    if(NOT PJOURNAL_BROTLICOMMON_LIB)
+        find_library(PJOURNAL_BROTLICOMMON_LIB NAMES brotlicommon)
+    endif()
+    if(PJOURNAL_BROTLICOMMON_LIB)
+        target_link_libraries(freetype PRIVATE ${PJOURNAL_BROTLICOMMON_LIB})
+    endif()
+endif()
 
 add_subdirectory(third_party/lvgl EXCLUDE_FROM_ALL)
 target_include_directories(lvgl PUBLIC third_party/freetype/include)
+
+# --- 词典(litehtml / mdict / dictapp) ----------------------------------------
+set(LITEHTML_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/litehtml)
+file(GLOB LITEHTML_SRCS CONFIGURE_DEPENDS ${LITEHTML_DIR}/src/*.cpp)
+file(GLOB GUMBO_SRCS CONFIGURE_DEPENDS ${LITEHTML_DIR}/src/gumbo/*.c)
+add_library(litehtml STATIC ${LITEHTML_SRCS} ${GUMBO_SRCS})
+set_target_properties(litehtml PROPERTIES CXX_STANDARD 17 C_STANDARD 99)
+set_source_files_properties(${GUMBO_SRCS} PROPERTIES
+    INCLUDE_DIRECTORIES ${LITEHTML_DIR}/src/gumbo/include/gumbo)
+target_compile_options(litehtml PRIVATE -w)
+target_include_directories(litehtml PUBLIC
+    ${LITEHTML_DIR}/include
+    ${LITEHTML_DIR}/include/litehtml
+    ${LITEHTML_DIR}/src/gumbo/include)
+
+set(MDICT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mdict-cpp)
+add_library(mdict STATIC
+    ${MDICT_DIR}/src/mdict.cc
+    ${MDICT_DIR}/src/binutils.cc
+    ${MDICT_DIR}/src/adler32.cc
+    ${MDICT_DIR}/src/mdict_extern.cc
+    ${MDICT_DIR}/src/ripemd128.c
+    ${MDICT_DIR}/deps/miniz/miniz.c
+    ${MDICT_DIR}/deps/miniz/miniz_tinfl.c
+    ${MDICT_DIR}/deps/miniz/miniz_tdef.c)
+target_compile_options(mdict PRIVATE -w)
+target_include_directories(mdict PUBLIC
+    ${MDICT_DIR}/src
+    ${MDICT_DIR}/src/include
+    ${MDICT_DIR}/deps)
+
+set(DICTAPP_CORE_SRCS
+    src/dictapp/src/dict/dictionary.cpp
+    src/dictapp/src/dict/mdx_dict.cpp
+    src/dictapp/src/dict/css_fontface.cpp
+    src/dictapp/src/dict/resource_name.cpp
+    src/dictapp/src/dict/dict_font_set.cpp
+    src/dictapp/src/dict/font_cache.cpp
+    src/dictapp/src/dict/image_cache.cpp
+    src/dictapp/src/dict/stb_image_impl.cpp
+    src/dictapp/src/dict/dict_canvas.cpp
+    src/dictapp/src/dict/dict_container.cpp
+    src/dictapp/src/dict/dict_session.cpp
+    src/dictapp/src/dict/dict_log.cpp
+    src/dictapp/src/engine/font_chain.cpp
+    src/dictapp/src/engine/free_type_font.cpp
+    src/dictapp/src/engine/reading_font.cpp
+    src/dictapp/src/util.cpp
+    src/dictapp/src/file_util.cpp)
+set(DICTAPP_UI_SRCS
+    src/dictapp/src/app.cpp
+    src/dictapp/src/font_manager.cpp
+    src/dictapp/src/settings.cpp
+    src/dictapp/src/theme.cpp
+    src/dictapp/src/ui.cpp
+    src/dictapp/src/ui_dict.cpp
+    src/dictapp/src/ui_edit.cpp
+    src/dictapp/src/ui_entry.cpp
+    src/dictapp/src/ui_kit.cpp
+    src/dictapp/src/ui_library.cpp
+    src/dictapp/src/ui_quick.cpp
+    src/dictapp/src/ui_search.cpp
+    src/dictapp/src/ui_settings.cpp)
+add_library(dictapp STATIC ${DICTAPP_CORE_SRCS} ${DICTAPP_UI_SRCS})
+target_include_directories(dictapp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dictapp/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dictapp/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/dictapp/src/engine
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/freeink
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb
+    # pjournal include 排最后:词典自己的同名头(app.h/ui.h/settings.h…)优先。
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(dictapp PRIVATE mdict litehtml freetype lvgl z pthread m)
+set_source_files_properties(src/dictapp/src/dict/stb_image_impl.cpp
+    PROPERTIES COMPILE_OPTIONS "-w")
 
 # yong 引擎 + 桥接层。单独一个静态库,是因为那 42 个老 C 文件要一整套自己的编译选项和
 # include 路径(-fms-extensions / -include stdint.h / 一堆 yong 目录),蹭到主程序上会
@@ -216,7 +318,7 @@ add_executable(pjournal-lvgl
 )
 
 target_include_directories(pjournal-lvgl PRIVATE include third_party/freetype/include port/esp32_main port/esp32_main/ime)
-target_link_libraries(pjournal-lvgl PRIVATE lvgl freetype m pthread)
+target_link_libraries(pjournal-lvgl PRIVATE lvgl freetype m pthread dictapp)
 
 # 直连 librime:走设备上那份动态库(静态 .a 缺一堆依赖)。动态链接后主程序
 # 也不再能 -static,上面已经强制关掉 PJOURNAL_STATIC。
@@ -227,10 +329,13 @@ if(PJOURNAL_RIME)
     target_link_libraries(pjournal-lvgl PRIVATE ${PJOURNAL_RIME_LIBRARY})
     if(CMAKE_CROSSCOMPILING)
         # librime 自己还带 yaml-cpp/leveldb/marisa/opencc/glog 等依赖,链接器和
-        # 运行时都得从目标 rootfs 里找,别落到主机的同名库上。
-        target_link_directories(pjournal-lvgl PRIVATE
-            ${PJOURNAL_SYSROOT}/usr/lib ${PJOURNAL_SYSROOT}/lib)
+        # 运行时都得从目标 rootfs 里找,别落到主机的同名库上。显式 -L 必须写进
+        # link options:交叉工具链自带的 glibc 比目标 rootfs 新,不把 rootfs 的库
+        # 排到前面,libm 里较新的符号版本(如 sqrtf@GLIBC_2.43)会被绑上,设备上
+        # 直接报版本不存在。
         target_link_options(pjournal-lvgl PRIVATE
+            "-L${PJOURNAL_SYSROOT}/usr/lib"
+            "-L${PJOURNAL_SYSROOT}/lib"
             "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/usr/lib"
             "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/lib")
     endif()

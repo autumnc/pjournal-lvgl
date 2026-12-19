@@ -61,6 +61,8 @@ static constexpr int APP_KEY_TOC = 0xAD;        // Alt+O:大纲目录(TOC)
 static constexpr int APP_KEY_F11 = 0xAE;        // F11:终端转发给 shell(tmux prefix)
 static constexpr int APP_KEY_ALT_I = 0xAF;      // Alt/GUI+I:打开灵感面板
 static constexpr int APP_KEY_ALT_Z = 0xB8;      // Alt/GUI+Z:折叠/展开标题
+static constexpr int APP_KEY_ALT_C = 0xB9;      // Alt/GUI+C:ai对话
+static constexpr int APP_KEY_ALT_D = 0xC0;      // Alt/GUI+D:浮窗查词典
 static constexpr int APP_KEY_HEADING_BASE = 0xBA;  // Ctrl+1..6:当前行设为 1..6 级标题
 static constexpr int APP_KEY_INLINE_CODE = 0xB6;   // Ctrl+@:选中文字代码化
 static constexpr int APP_KEY_STRIKE = 0xB7;        // Ctrl+^:选中文字加删除线
@@ -135,6 +137,8 @@ static bool console_byte_swallowed(uint8_t ch) {
     if((g_alt_held.load() || g_gui_held.load()) && (ch == 'v' || ch == 'V')) return true;
     // Alt/GUI+W 同理(tty 里是 ESC 'w' 或裸 'w')
     if((g_alt_held.load() || g_gui_held.load()) && (ch == 'w' || ch == 'W')) return true;
+    if((g_alt_held.load() || g_gui_held.load()) && (ch == 'c' || ch == 'C')) return true;
+    if((g_alt_held.load() || g_gui_held.load()) && (ch == 'd' || ch == 'D')) return true;
     if(!g_modifier_tap_live.load() || !g_shift_held.load()) return false;
     if(ch == ' ') return true;
     return g_ctrl_held.load() && (ch == 0x06 || ch == 0x1A || ch == 0x1F);
@@ -177,6 +181,8 @@ static int map_key(int code, const InputState &st) {
     if((st.alt || st.gui) && code == KEY_O) return APP_KEY_TOC;
     if((st.alt || st.gui) && code == KEY_I) return APP_KEY_ALT_I;
     if((st.alt || st.gui) && code == KEY_Z) return APP_KEY_ALT_Z;
+    if((st.alt || st.gui) && code == KEY_C) return APP_KEY_ALT_C;
+    if((st.alt || st.gui) && code == KEY_D) return APP_KEY_ALT_D;
     if(st.ctrl) {
         // Ctrl+@/^ 优先于 Ctrl+数字:美式键位用 Shift+2/6,设备键位 @/^ 占 KEY_LEFTBRACE/KEY_EQUAL
         if((code == KEY_2 && st.shift) || code == KEY_LEFTBRACE) return APP_KEY_INLINE_CODE;
@@ -423,6 +429,13 @@ static void console_input_thread() {
         if(seq.size() == 1 && (seq[0] == 'z' || seq[0] == 'Z') &&
            (g_alt_held.load() || g_gui_held.load()))
             continue;
+        // Alt+C / Alt+D 同理(ESC 'c' / ESC 'd')
+        if(seq.size() == 1 && (seq[0] == 'c' || seq[0] == 'C') &&
+           (g_alt_held.load() || g_gui_held.load()))
+            continue;
+        if(seq.size() == 1 && (seq[0] == 'd' || seq[0] == 'D') &&
+           (g_alt_held.load() || g_gui_held.load()))
+            continue;
         int key = parse_csi_key(seq);
         dispatch_key(key ? key : 27);
     }
@@ -515,6 +528,8 @@ static void input_thread(std::string device) {
         if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_O) continue;
         if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_I) continue;
         if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_Z) continue;
+        if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_C) continue;
+        if(ev.value == 2 && (st.alt || st.gui) && ev.code == KEY_D) continue;
         // Ctrl+M 开关渲染:按住不放会连续翻转
         if(ev.value == 2 && st.ctrl && ev.code == KEY_M) continue;
         if(ev.value == 2 && st.ctrl &&
@@ -647,6 +662,16 @@ static void console_modifier_thread(std::string device) {
         // Alt/GUI+Z:折叠/展开标题(tty 那头是 ESC 'z')
         if(ev.value == 1 && ev.code == KEY_Z && (g_alt_held.load() || g_gui_held.load())) {
             dispatch_key(APP_KEY_ALT_Z);
+            continue;
+        }
+        // Alt/GUI+C:ai对话(tty 那头是 ESC 'c')
+        if(ev.value == 1 && ev.code == KEY_C && (g_alt_held.load() || g_gui_held.load())) {
+            dispatch_key(APP_KEY_ALT_C);
+            continue;
+        }
+        // Alt/GUI+D:浮窗查词典(tty 那头是 ESC 'd')
+        if(ev.value == 1 && ev.code == KEY_D && (g_alt_held.load() || g_gui_held.load())) {
+            dispatch_key(APP_KEY_ALT_D);
             continue;
         }
         // Ctrl+J/Ctrl+H/Ctrl+I/Ctrl+M:tty 那头是 0x0A/0x08/0x09/0x0D(撞回车/退格/Tab),
