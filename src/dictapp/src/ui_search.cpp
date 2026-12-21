@@ -10,6 +10,7 @@
 #include "ui_dict.h"
 #include "ui_entry.h"
 #include "ui_kit.h"
+#include "ui_ime.h"
 #include "linux_ime.h"
 
 #include <algorithm>
@@ -407,32 +408,11 @@ void draw(lv_obj_t *layer) {
         }
     }
 
-    // 输入法组着字时,候选条压在列表最底下 —— 和 reader 的编辑器同一套摆法。
+    // 输入法组着字时,候选框跟着输入框里的光标走:落在输入框下方,与光标左对齐。
     if(!composing) return;
-    const int cy = bottom - ui_line_h();
-    ui_kit::box(layer, 0, cy - ui_px(6), w, 1, g_theme.muted);
-    lv_obj_t *head = ui_kit::label(layer, ime.composition(), g_theme.muted);
-    lv_obj_set_pos(head, ui_px(16), cy - ui_px(6) - ui_line_h());
-    lv_obj_set_width(head, w - ui_px(32));
-    lv_label_set_long_mode(head, LV_LABEL_LONG_CLIP);
-
-    const std::vector<std::string> &cands = ime.candidates();
-    const int hi = ime.highlight_index();
-    const int space_w = text_w(" ");
-    int x = ui_px(16);
-    for(size_t i = 0; i < cands.size(); ++i) {
-        const int idx = (int)i;
-        const std::string part = std::to_string(idx + 1) + "." + cands[i];
-        const int pw = text_w(part);
-        if(x + pw > w - ui_px(16)) break;
-        if(idx == hi)
-            ui_kit::box(layer, x - ui_px(2), cy, pw + ui_px(4), ui_line_h(), g_theme.accent);
-        lv_obj_t *item = ui_kit::label(layer, part, idx == hi ? g_theme.bg : g_theme.fg);
-        lv_obj_set_pos(item, x, cy);
-        ui_kit::hit(x, cy, x + pw + space_w, cy + ui_line_h(),
-                    [i2 = idx] { pick_candidate(i2); });
-        x += pw + space_w;
-    }
+    ui_ime::draw_follow(layer, ui_px(12) + pad + before_w + pre_w - shift,
+                        iy + ih + ui_px(4), text_y,
+                        [](int idx) { pick_candidate(idx); });
 }
 
 bool key(int key) {

@@ -204,6 +204,7 @@ set(DICTAPP_UI_SRCS
     src/dictapp/src/ui_dict.cpp
     src/dictapp/src/ui_edit.cpp
     src/dictapp/src/ui_entry.cpp
+    src/dictapp/src/ui_ime.cpp
     src/dictapp/src/ui_kit.cpp
     src/dictapp/src/ui_library.cpp
     src/dictapp/src/ui_quick.cpp

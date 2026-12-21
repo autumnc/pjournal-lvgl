@@ -33,9 +33,11 @@ public:
     std::string first_cjk_font() const;
 
     bool supports_cjk(const std::string &path) const;
+    bool supports_symbols(const std::string &path) const;
 
     // size 是像素高度。style 要粗/斜而字体没有对应 face 时,lv_freetype 会合成。
-    // 认中文的字体在这里自动挂成回退链的一环,标题里的生僻字不会掉豆腐。
+    // 中文字体、生僻字平面、符号、emoji 等按需挂成回退链,标题和输入法候选里
+    // 才不会掉豆腐。
     lv_font_t *load(const std::string &path, int size, FontStyle style = FontStyle::Normal);
     lv_font_t *current() const { return current_; }
     int current_size() const { return current_size_; }
@@ -46,14 +48,19 @@ public:
 private:
     lv_font_t *create(const std::string &path, int size, FontStyle style);
     lv_font_t *create_one(const std::string &path, int size, FontStyle style);
-    void resolve_fallback(const std::string &primary);
+    std::vector<std::string> pick_wide(const std::string &primary) const;
+    std::string pick_emoji(const std::string &primary, bool want_color,
+                           const std::string &exclude) const;
+    std::string pick_symbol(const std::string &primary) const;
+    std::vector<std::string> pick_fallbacks(const std::string &primary) const;
 
     std::vector<FontInfo> fonts_;
     std::map<std::tuple<std::string, int, int>, lv_font_t *> loaded_;
     lv_font_t *current_ = nullptr;
     int current_size_ = 0;
     std::string current_path_;
-    std::string fallback_path_;
+    std::vector<std::string> fallback_chain_;
+    std::string fallback_primary_;
     bool fallback_resolved_ = false;
 };
 

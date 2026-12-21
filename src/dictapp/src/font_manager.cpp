@@ -49,6 +49,9 @@ void FontManager::scan(const std::string &dir) {
     }
     std::sort(fonts_.begin(), fonts_.end(),
               [](const auto &a, const auto &b) { return a.name < b.name; });
+    fallback_chain_.clear();
+    fallback_primary_.clear();
+    fallback_resolved_ = false;
 }
 
 void FontManager::scan_defaults() {
@@ -87,6 +90,206 @@ bool FontManager::supports_cjk(const std::string &path) const {
     return face_cover_count(path, probe, 2) > 0;
 }
 
+bool FontManager::supports_symbols(const std::string &path) const {
+    static const uint32_t probe[] = {0x2713, 0x2714, 0x2717};  // ✓ ✔ ✗
+    return face_cover_count(path, probe, 3) > 0;
+}
+
+static bool nerd_font_name(const std::string &name) {
+    std::string lower;
+    lower.reserve(name.size());
+    for(char c : name) lower += (char)tolower((unsigned char)c);
+    return lower.find("nerd") != std::string::npos || lower.find("nf-") != std::string::npos ||
+           lower.find("-nf") != std::string::npos;
+}
+
+// 生僻字探针。CJK 扩展区横跨好几个平面,字体厂商也就按平面分文件 —— 设备上的
+// 中华书宋就是 Plane02 管 02 平面、Plane00 管 03 平面。按平面分组,每组各挑一
+// 支:组内认下的探针多的优先,一样多取文件小的。
+static const uint32_t kRarePlane2[] = {
+    0x20000,  // 扩展 B
+    0x2A700,  // 扩展 C
+    0x2B740,  // 扩展 D
+    0x2EBF0,  // 扩展 I
+    0x2F800,  // 兼容汉字补充
+};
+static const uint32_t kRarePlane3[] = {
+    0x30000,  // 扩展 G
+    0x31350,  // 扩展 H
+};
+
+std::vector<std::string> FontManager::pick_wide(const std::string &primary) const {
+    static const uint32_t *const groups[] = {kRarePlane2, kRarePlane3};
+    static const size_t group_n[] = {sizeof kRarePlane2 / sizeof *kRarePlane2,
+                                     sizeof kRarePlane3 / sizeof *kRarePlane3};
+    std::vector<std::string> picked;
+    for(size_t g = 0; g < sizeof groups / sizeof *groups; ++g) {
+        std::string best;
+        int best_hits = 0;
+        long best_size = 0;
+        for(const auto &f : fonts_) {
+            if(f.path == primary) continue;
+            bool used = false;
+            for(const auto &p : picked) used = used || p == f.path;
+            if(used) continue;
+            int hits = face_cover_count(f.path, groups[g], group_n[g]);
+            if(hits == 0) continue;
+            struct stat st {};
+            long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+            if(best.empty() || hits > best_hits || (hits == best_hits && size < best_size)) {
+                best = f.path;
+                best_hits = hits;
+                best_size = size;
+            }
+        }
+        if(!best.empty()) picked.push_back(best);
+    }
+    return picked;
+}
+
+// 雾凇 emoji 候选(opencc emoji.txt)落在 U+1F000 以上或 2600 区,主字体和生僻字
+// 平面都不含;不单独挂一档就是豆腐。设备上彩色档是 CBDT 的 NotoColorEmoji,靠
+// LVGL 本地 freetype 补丁转 ARGB8888 绘制;单色档兜住彩色字体缺的码位。
+static const uint32_t kEmojiProbe[] = {
+    0x1F600, 0x1F44D, 0x1F389, 0x2764, 0x1F60A,  // 😀 👍 🎉 ❤ 😊
+};
+
+static bool face_has_color(const std::string &path) {
+    FT_Library lib = nullptr;
+    if(FT_Init_FreeType(&lib) != 0) return false;
+    FT_Face face = nullptr;
+    bool color = false;
+    if(FT_New_Face(lib, path.c_str(), 0, &face) == 0) {
+        color = FT_HAS_COLOR(face) != 0;
+        FT_Done_Face(face);
+    }
+    FT_Done_FreeType(lib);
+    return color;
+}
+
+std::string FontManager::pick_emoji(const std::string &primary, bool want_color,
+                                    const std::string &exclude) const {
+    std::string best;
+    int best_hits = 0;
+    long best_size = 0;
+    for(const auto &f : fonts_) {
+        if(f.path == primary || f.path == exclude) continue;
+        if(face_has_color(f.path) != want_color) continue;
+        int hits = face_cover_count(f.path, kEmojiProbe, sizeof kEmojiProbe / sizeof *kEmojiProbe);
+        if(hits < 3) continue;
+        struct stat st {};
+        long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+        if(best.empty() || hits > best_hits || (hits == best_hits && size < best_size)) {
+            best = f.path;
+            best_hits = hits;
+            best_size = size;
+        }
+    }
+    return best;
+}
+
+std::string FontManager::pick_symbol(const std::string &primary) const {
+    static const char *k_icon_font_name = "NF-Propo.ttf";
+    for(const auto &f : fonts_) {
+        if(f.path == primary) continue;
+        if(f.name == k_icon_font_name && supports_symbols(f.path)) return f.path;
+    }
+
+    std::string best;
+    long best_size = 0;
+    bool best_nerd = false;
+    for(const auto &f : fonts_) {
+        if(f.path == primary || !supports_symbols(f.path)) continue;
+        struct stat st {};
+        long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+        bool nerd = nerd_font_name(f.name);
+        if(best.empty() || (nerd != best_nerd ? nerd : size < best_size)) {
+            best = f.path;
+            best_size = size;
+            best_nerd = nerd;
+        }
+    }
+    return best;
+}
+
+// rime 符号表里的传统符号块:emoji 字体只收编一部分,其余(杂项符号、麻将象棋、
+// 乐谱、扩展拉丁/箭头、CJK 兼容区)要靠专项字体补。每档用只有该档字体才认的
+// 探针去挑,挑到才挂;字体没装就跳过。
+struct ProbeSet {
+    const uint32_t *cp;
+    size_t count;
+    int min_hits;
+};
+
+static const uint32_t kProbeMisc[] = {0x269D, 0x26E3, 0x26E8, 0x26FB};    // ⚝ ⛣ ⛨ ⛻
+static const uint32_t kProbeSmp[] = {0x1F000, 0x1F004, 0x2654, 0x265A};   // 🀀 🀄 ♔ ♚
+static const uint32_t kProbeMusic[] = {0x1D11E, 0x1D122, 0x266D};         // 𝄞 𝄢 ♭
+static const uint32_t kProbeLatin[] = {0x1E00, 0x0251, 0x0276, 0x21E0};   // Ḁ ɑ ɶ ⇠
+static const uint32_t kProbeLatin2[] = {0x1D89, 0x1D92, 0x1D8D, 0xA75B};  // ᶉ ᶒ ᶍ ꝛ
+static const uint32_t kProbeCjkCompat[] = {
+    0x32C0, 0x33E0, 0x3358, 0x3380, 0x3131, 0xFF66, 0x3105, 0x31C0,
+    // ㋀ ㏠ ㍘ ㎀ ㄱ ｦ ㄅ ㇀
+};
+static const ProbeSet k_extra_probes[] = {
+    {kProbeMisc, sizeof kProbeMisc / sizeof *kProbeMisc, 3},
+    {kProbeSmp, sizeof kProbeSmp / sizeof *kProbeSmp, 3},
+    {kProbeMusic, sizeof kProbeMusic / sizeof *kProbeMusic, 3},
+    {kProbeLatin, sizeof kProbeLatin / sizeof *kProbeLatin, 4},
+    {kProbeLatin2, sizeof kProbeLatin2 / sizeof *kProbeLatin2, 4},
+    {kProbeCjkCompat, sizeof kProbeCjkCompat / sizeof *kProbeCjkCompat, 7},
+};
+
+static std::string pick_probe_font(const std::vector<FontInfo> &fonts,
+                                   const std::vector<std::string> &chain,
+                                   const std::string &primary, const ProbeSet &set) {
+    std::string best;
+    int best_hits = 0;
+    long best_size = 0;
+    for(const auto &f : fonts) {
+        if(f.path == primary) continue;
+        bool used = false;
+        for(const auto &p : chain) used = used || p == f.path;
+        if(used) continue;
+        int hits = face_cover_count(f.path, set.cp, set.count);
+        if(hits < set.min_hits) continue;
+        struct stat st {};
+        long size = stat(f.path.c_str(), &st) == 0 ? (long)st.st_size : 0;
+        if(best.empty() || hits > best_hits || (hits == best_hits && size < best_size)) {
+            best = f.path;
+            best_hits = hits;
+            best_size = size;
+        }
+    }
+    return best;
+}
+
+// 回退链按「先补生僻字、后补符号、再彩色 emoji、最后单色 emoji」排,最后再按探针
+// 补专项符号字体。每一级挑不到就少挂一跳。
+std::vector<std::string> FontManager::pick_fallbacks(const std::string &primary) const {
+    std::vector<std::string> chain;
+    auto append_unused = [&chain](const std::string &p) {
+        if(p.empty()) return;
+        bool used = false;
+        for(const auto &c : chain) used = used || c == p;
+        if(!used) chain.push_back(p);
+    };
+    // 主字体不认中文时先挂一支中文兜底,别让界面整片豆腐。
+    if(!supports_cjk(primary)) {
+        const std::string cjk = first_cjk_font();
+        if(!cjk.empty() && cjk != primary) chain.push_back(cjk);
+    }
+    for(const auto &p : pick_wide(primary)) append_unused(p);
+    append_unused(pick_symbol(primary));
+    append_unused(pick_emoji(primary, true, ""));
+    append_unused(pick_emoji(primary, false, ""));
+    // 扩展符号字体排在 emoji 之后:emoji 已经能画的保持原样,这里只补前面所有
+    // 字体都不认的码位。
+    for(const auto &ps : k_extra_probes) {
+        append_unused(pick_probe_font(fonts_, chain, primary, ps));
+    }
+    return chain;
+}
+
 std::string FontManager::first_cjk_font() const {
     // 探针命中最多的那支:同样是「认中文」,覆盖广的当回退更值。
     std::string best;
@@ -109,18 +312,6 @@ std::string FontManager::default_font_path() const {
     return "";
 }
 
-void FontManager::resolve_fallback(const std::string &primary) {
-    fallback_resolved_ = true;
-    // 回退只挑「不是主字体、且认中文」的那支。挑不出就不挂 —— 和没有回退一样,
-    // 主字体自己那套照常用。
-    for(const auto &f : fonts_) {
-        if(f.path == primary) continue;
-        if(!supports_cjk(f.path)) continue;
-        fallback_path_ = f.path;
-        return;
-    }
-}
-
 lv_font_t *FontManager::create_one(const std::string &path, int size, FontStyle style) {
     if(path.empty()) return nullptr;
     auto key = std::make_tuple(path, size, (int)style);
@@ -138,15 +329,26 @@ lv_font_t *FontManager::create_one(const std::string &path, int size, FontStyle 
 
 lv_font_t *FontManager::create(const std::string &path, int size, FontStyle style) {
     if(path.empty()) return nullptr;
-    if(!fallback_resolved_) resolve_fallback(path);
+    if(!fallback_resolved_ || fallback_primary_ != path) {
+        fallback_resolved_ = true;
+        fallback_primary_ = path;
+        fallback_chain_ = pick_fallbacks(path);
+    }
     lv_font_t *font = create_one(path, size, style);
     if(!font) return nullptr;
-    // 回退挂成单向的一跳,A 指 B 而 B 不指回 A —— 两跳互相指的话
+    // 整条链在这里一次挂完,create_one 自己不再往下挂:两跳互相指的话
     // lv_font_get_glyph_dsc 里的 while(f) f = f->fallback 就转不出来了。
-    if(!fallback_path_.empty() && fallback_path_ != path) {
-        lv_font_t *fb = create_one(fallback_path_, size, FontStyle::Normal);
-        if(fb && fb != font) font->fallback = fb;
+    // 倒着串,先把链尾接好。
+    lv_font_t *tail = nullptr;
+    for(size_t i = fallback_chain_.size(); i-- > 0;) {
+        const std::string &p = fallback_chain_[i];
+        if(p == path) continue;
+        lv_font_t *fb = create_one(p, size, FontStyle::Normal);
+        if(!fb || fb == font) continue;
+        fb->fallback = tail;
+        tail = fb;
     }
+    if(tail) font->fallback = tail;
     return font;
 }
 

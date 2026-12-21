@@ -4,11 +4,11 @@
 #include "linux_ime.h"
 #include "theme.h"
 #include "ui.h"
+#include "ui_ime.h"
 #include "ui_kit.h"
 
 #include <cstring>
 #include <string>
-#include <vector>
 
 namespace dictapp {
 
@@ -23,14 +23,6 @@ std::string g_text;
 int g_cursor = 0;
 std::string g_hint;
 std::function<void(bool, const std::string &)> g_done;
-
-// 候选行里每一项占哪一段像素。画的时候顺手记下来,点按按它查表。
-struct CandSpan {
-    int lo, hi, idx;
-};
-std::vector<CandSpan> g_cand_spans;
-int g_cand_y0 = 0;
-int g_cand_y1 = 0;
 
 int screen_w() { return ui_screen_w(); }
 int screen_h() { return ui_screen_h(); }
@@ -79,33 +71,19 @@ void pick_candidate(int idx) {
     if(ime.handle_key('1' + idx, out)) insert(out);
 }
 
-// 面板的分层。自下而上:候选行、编码行(这两行只有组着字才有)、文字行。
+// 底部单行输入面板。候选框是浮在面板上方的,面板本身不再随组字长高。
 struct Panel {
     int top = 0;
     int text_y = 0;
-    int rule_y = 0;
-    int head_y = 0;
-    int cand_y = 0;
     int line_h = 0;
 };
 
-Panel layout(bool composing) {
+Panel layout() {
     const int pad = ui_px(8);
     Panel p;
     p.line_h = ui_line_h();
-    int h = pad + p.line_h + pad;
-    if(composing) h += 1 + pad + p.line_h + p.line_h + pad;
-    p.top = screen_h() - h;
-    int y = p.top + pad;
-    p.text_y = y;
-    y += p.line_h + pad;
-    if(composing) {
-        p.rule_y = y;
-        y += 1 + pad;
-        p.head_y = y;
-        y += p.line_h;
-        p.cand_y = y;
-    }
+    p.top = screen_h() - (pad + p.line_h + pad);
+    p.text_y = p.top + pad;
     return p;
 }
 
@@ -129,8 +107,6 @@ void close() {
     g_cursor = 0;
     g_hint.clear();
     g_done = nullptr;
-    g_cand_spans.clear();
-    g_cand_y0 = g_cand_y1 = 0;
 }
 
 void open(const std::string &hint, const std::string &initial,
@@ -140,7 +116,6 @@ void open(const std::string &hint, const std::string &initial,
     g_text = initial;
     g_cursor = (int)g_text.size();
     g_done = std::move(done);
-    g_cand_spans.clear();
 }
 
 void draw(lv_obj_t *layer) {
@@ -155,7 +130,7 @@ void draw(lv_obj_t *layer) {
 
     const int w = screen_w();
     const int pad = ui_px(8);
-    const Panel p = layout(composing);
+    const Panel p = layout();
 
     // 整块不透明底 + 一条上沿。铺在最前面,顺带接住落在这一块上的点按 —— 正文那边
     // 的翻页命中区这时候本来就没注册,这层是双保险。
@@ -165,7 +140,6 @@ void draw(lv_obj_t *layer) {
     // 去 —— 那会变成「正改着名,底下顺手开了另一本书」。面板上的控件(候选)排在
     // 后面注册,命中表从后往前扫,它们照样赢。
     ui_kit::hit(0, 0, screen_w(), screen_h(), [] {});
-    g_cand_spans.clear();
 
     // 输入法状态:连上了才画。开着是「中」、关着是「英」—— 不画的话按了
     // Ctrl+Space 也看不出切没切。
@@ -202,39 +176,9 @@ void draw(lv_obj_t *layer) {
 
     if(!composing) return;
 
-    // 编码行,然后是候选行。
-    ui_kit::box(layer, 0, p.rule_y, w, 1, g_theme.muted);
-
-    lv_obj_t *head = ui_kit::label(layer, ime.composition(), g_theme.muted);
-    lv_obj_set_pos(head, pad, p.head_y);
-    lv_obj_set_width(head, w - pad * 2);
-    lv_label_set_long_mode(head, LV_LABEL_LONG_CLIP);
-
-    // 候选一个 label 一项、各占各的像素段 —— 这样点按的命中区就是它自己的宽度,
-    // 不用去猜「整串里第几项到第几项」。高亮那一项垫一层底色,字号一变宽度跟着变,
-    // 也不会像括号那样把后面的候选推来推去。
-    const std::vector<std::string> &cands = ime.candidates();
-    const int hi = ime.highlight_index();
-    const int space_w = text_w(" ");
-    g_cand_y0 = p.cand_y;
-    g_cand_y1 = p.cand_y + p.line_h;
-    int x = pad;
-    for(size_t i = 0; i < cands.size(); ++i) {
-        const int idx = (int)i;
-        const std::string part = std::to_string(idx + 1) + "." + cands[i];
-        const int pw = text_w(part);
-        if(x + pw > w - pad) break;
-        if(idx == hi)
-            ui_kit::box(layer, x - ui_px(2), p.cand_y, pw + ui_px(4), p.line_h, g_theme.accent);
-        lv_obj_t *item = ui_kit::label(layer, part, idx == hi ? g_theme.bg : g_theme.fg);
-        lv_obj_set_pos(item, x, p.cand_y);
-        // 尾端把后面那个空格也算进来:两个候选之间点下去算左边那个,窄字之间才不
-        // 会留一条谁都不认的死区。
-        g_cand_spans.push_back({x, x + pw + space_w, idx});
-        x += pw + space_w;
-    }
-    for(const CandSpan &s : g_cand_spans)
-        ui_kit::hit(s.lo, g_cand_y0, s.hi, g_cand_y1, [i = s.idx] { pick_candidate(i); });
+    // 候选框跟着光标走:面板贴着屏幕底边,下方放不下,自然翻到面板上方。
+    ui_ime::draw_follow(layer, pad + before_w - shift, p.text_y + p.line_h, p.top,
+                        [](int idx) { pick_candidate(idx); });
 }
 
 bool key(int key) {

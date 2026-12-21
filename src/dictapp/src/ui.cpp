@@ -381,14 +381,6 @@ void ui_handle_key(int key) {
         return;
     }
 
-    // 1/2/3 直跳那三个 tab。
-    if(key >= '1' && key <= '3') {
-        static const UiScreen tabs[] = {UiScreen::Search, UiScreen::Library,
-                                        UiScreen::Settings};
-        ui_go(tabs[key - '1']);
-        return;
-    }
-
     bool handled = false;
     switch(g_screen) {
     case UiScreen::Search: handled = ui_search::key(key); break;
@@ -396,7 +388,19 @@ void ui_handle_key(int key) {
     case UiScreen::Library: handled = ui_library::key(key); break;
     case UiScreen::Settings: handled = ui_settings::key(key); break;
     }
-    if(handled) app_invalidate();
+    if(handled) {
+        app_invalidate();
+        return;
+    }
+
+    // 1/2/3 直跳那三个 tab。放屏处理之后、且组字时不拦 —— 搜索屏的输入和
+    // 输入法数字选候选都要先用这几个键。
+    if(!g_linux_ime.composing() && key >= '1' && key <= '3') {
+        static const UiScreen tabs[] = {UiScreen::Search, UiScreen::Library,
+                                        UiScreen::Settings};
+        ui_go(tabs[key - '1']);
+        return;
+    }
 }
 
 void ui_handle_tap(int x, int y) {
