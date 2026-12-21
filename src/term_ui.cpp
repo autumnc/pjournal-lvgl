@@ -171,7 +171,7 @@ bool TermUi::create(lv_obj_t *parent, const lv_font_t *font, const lv_font_t *ui
     // 候选条:一条浮层,只在组字时出现(宽高按内容定,位置由 place_ime_bar 每轮定)。
     _ime_bar = lv_obj_create(parent);
     lv_obj_set_size(_ime_bar, _ime_w, _ime_h);
-    lv_obj_set_style_radius(_ime_bar, 0, 0);
+    lv_obj_set_style_radius(_ime_bar, 6, 0);
     lv_obj_set_style_border_width(_ime_bar, 0, 0);
     lv_obj_set_style_pad_all(_ime_bar, 8, 0);
     lv_obj_set_style_bg_opa(_ime_bar, LV_OPA_COVER, 0);

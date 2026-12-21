@@ -2724,6 +2724,7 @@ static void create_ime_bar() {
     if(g_ime_bar) return;
     int h = ime_bar_h();
     g_ime_bar = box_raw(g_root, 8, chrome_bottom() - h, 120, h);
+    lv_obj_set_style_radius(g_ime_bar, 6, 0);
     lv_obj_set_style_pad_all(g_ime_bar, kImePad, 0);
 
     g_ime_head = lv_label_create(g_ime_bar);
