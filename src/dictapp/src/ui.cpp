@@ -370,8 +370,9 @@ void ui_handle_key(int key) {
         return;
     }
 
-    // Tab 在三个 tab 屏之间顺次转。词条屏不占 tab 位,按它等于从搜索屏出发。
-    if(key == '\t') {
+    // F10(和终端的菜单键同一个)在三个 tab 屏之间顺次转。词条屏不占 tab 位,
+    // 按它等于从搜索屏出发。
+    if(key == KEY_FILE_BASE) {
         switch(g_screen) {
         case UiScreen::Search:
         case UiScreen::Entry: ui_go(UiScreen::Library); break;

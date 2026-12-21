@@ -386,7 +386,7 @@ void draw(lv_obj_t *layer) {
                 ui_kit::label(layer, "输入词条开头的一两个字,底下就列出候选", g_theme.muted);
             lv_obj_set_pos(l, ui_px(24), y);
             // 起始屏就这一处能写字,把按键说明挂在这儿 —— 别处都挤满了。
-            lv_obj_t *k1 = ui_kit::label(layer, "Tab 切到词典 / 设置", g_theme.muted);
+            lv_obj_t *k1 = ui_kit::label(layer, "F10 切到词典 / 设置", g_theme.muted);
             lv_obj_set_pos(k1, ui_px(24), y + (ui_line_h() + ui_px(8)) * 2);
             lv_obj_t *k2 = ui_kit::label(layer, "Ctrl+Space 中英文", g_theme.muted);
             lv_obj_set_pos(k2, ui_px(24), y + (ui_line_h() + ui_px(8)) * 3);

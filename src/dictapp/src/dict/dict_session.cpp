@@ -1,12 +1,16 @@
 #include "dict/dict_session.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <ctime>
 #include <utility>
 
 #include "dict/dict_log.h"
 #include "file_util.h"
 #include "litehtml/encodings.h"
+#include "litehtml/element.h"
+#include "litehtml/render_item.h"
 
 namespace dictapp {
 
@@ -24,7 +28,77 @@ void report(const Session::ProgressFn &progress, const std::string &stage) {
     if(progress) progress(stage);
 }
 
+int hex_digit(char c) {
+    if(c >= '0' && c <= '9') return c - '0';
+    if(c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if(c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::string percent_decode(const std::string &s) {
+    std::string out;
+    out.reserve(s.size());
+    for(size_t i = 0; i < s.size(); ++i) {
+        if(s[i] == '%' && i + 2 < s.size()) {
+            const int hi = hex_digit(s[i + 1]);
+            const int lo = hex_digit(s[i + 2]);
+            if(hi >= 0 && lo >= 0) {
+                out.push_back((char)((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(s[i]);
+    }
+    return out;
+}
+
+void collect_links(const litehtml::element::ptr &el, std::vector<EntryLink> &out) {
+    if(!el) return;
+    const char *tag = el->get_tagName();
+    if(tag && std::strcmp(tag, "a") == 0) {
+        const char *href = el->get_attr("href");
+        if(href && *href) {
+            EntryLink link;
+            link.href = href;
+            el->run_on_renderers([&](const std::shared_ptr<litehtml::render_item> &ri) {
+                ri->get_rendering_boxes([&](const litehtml::position &box) {
+                    litehtml::position q = box;
+                    q.round();
+                    const int x = (int)q.x;
+                    const int y = (int)q.y;
+                    const int w = (int)q.width;
+                    const int h = (int)q.height;
+                    if(w > 0 && h > 0) link.boxes.push_back({x, y, w, h});
+                });
+                return true;
+            });
+            if(!link.boxes.empty()) out.push_back(std::move(link));
+        }
+    }
+    for(const auto &child : el->children()) collect_links(child, out);
+}
+
 }  // namespace
+
+std::string resolve_link_target(const std::string &href) {
+    size_t start = 0;
+    while(start < href.size() &&
+          (href[start] == ' ' || href[start] == '\t' || href[start] == '\r' ||
+           href[start] == '\n'))
+        ++start;
+    const std::string h = href.substr(start);
+    const size_t sep = h.find("://");
+    if(sep == std::string::npos) return "";
+    std::string scheme = h.substr(0, sep);
+    std::transform(scheme.begin(), scheme.end(), scheme.begin(),
+                   [](unsigned char c) { return (char)tolower(c); });
+    if(scheme != "entry" && scheme != "bword") return "";
+    std::string target = h.substr(sep + 3);
+    const size_t hash = target.find('#');
+    if(hash != std::string::npos) target.resize(hash);
+    return percent_decode(target);
+}
 
 Session::Session() = default;
 Session::~Session() = default;
@@ -116,6 +190,7 @@ void Session::close() {
     // 顺序要紧:文档先死,它析构时会调 delete_font;字体链是 DictFontSet::load() 里
     // 被 clear() 掉的,先清链会让那些 delete_font 打到已经失效的句柄上。
     doc_.reset();
+    links_.clear();
     key_.clear();
     key_html_.clear();
     lookup_error_.clear();
@@ -177,6 +252,7 @@ bool Session::build_document() {
     // 旧文档先放掉:它析构会把它的字体句柄还回来。留着两个文档同时活着也不会出错
     // (句柄各自独立),但没这个必要 —— 而且重建正是「旧的一版不再需要了」。
     doc_.reset();
+    links_.clear();
     doc_height_ = 0;
     if(!opened_ || key_html_.empty()) return false;
 
@@ -190,6 +266,8 @@ bool Session::build_document() {
     }
     doc_->render(width_);
     doc_height_ = (int)doc_->height();
+    links_.clear();
+    collect_links(doc_->root(), links_);
     layout_ms_ = monotonic_ms() - started;
     log_verbose("词条「%s」排版 %.0f ms,版面 %d×%d", key_.c_str(), layout_ms_, width_,
                 doc_height_);

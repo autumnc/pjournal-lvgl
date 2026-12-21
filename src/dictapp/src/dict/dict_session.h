@@ -17,6 +17,24 @@ namespace dictapp {
 
 namespace dict {
 
+// 词条正文里的一个链接:目标 href 加上它在文档坐标系里的若干矩形(折行的行内
+// 链接会有多个框)。
+struct LinkBox {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+struct EntryLink {
+    std::string href;
+    std::vector<LinkBox> boxes;
+};
+
+// 把 <a href> 解成可以喂给 lookup() 的词条名;不是词条链接(别的协议、页内锚点、
+// 空 href)就返回空串。
+std::string resolve_link_target(const std::string &href);
+
 // 当前打开的词典 + 当前这一篇词条。字体的字节、图片缓存、litehtml 文档、排版结果
 // 全归它 —— 界面层只问「现在这篇多高」「卷到第几像素画一版」。
 //
@@ -81,6 +99,8 @@ public:
     bool lookup(const std::string &key);
     // 当前词条的名字(查不到时是上次查的那个)。
     const std::string &key() const { return key_; }
+    // 当前词条正文里的链接,按文档顺序排。排版时一起提出来,界面按 Tab 轮着选。
+    const std::vector<EntryLink> &links() const { return links_; }
     // 上一次 lookup 失败的原因。空 = 这部词典里就是没这个词;非空 = 读不出来
     // (LZO 正文、加密、@@@LINK 成环、文档建不起来…),该照原样告诉用户。
     const std::string &lookup_error() const { return lookup_error_; }
@@ -161,6 +181,7 @@ private:
     std::string key_html_;  // 上次查到的正文 —— 重排时不用回 mdd 再取一遍
     std::string lookup_error_;
     litehtml::document::ptr doc_;
+    std::vector<EntryLink> links_;
 
     int font_px_ = 22;
     int width_ = 1024;

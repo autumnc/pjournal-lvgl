@@ -50,6 +50,9 @@ bool g_saw_ready = false;
 std::string g_fail_key;
 std::string g_fail_msg;
 
+// Tab 选中的链接下标;-1 表示还没选。换词条/重排就清掉。
+int g_link_sel = -1;
+
 int bar_h() { return ui_line_h() + ui_px(12); }
 
 int view_h() {
@@ -189,6 +192,51 @@ void paint() {
     flush_canvas();
 }
 
+void scroll_link_into_view(const dict::Session &s, const dict::EntryLink &link) {
+    if(link.boxes.empty()) return;
+    int top = link.boxes[0].y;
+    int bottom = link.boxes[0].y + link.boxes[0].h;
+    for(const auto &b : link.boxes) {
+        top = std::min(top, b.y);
+        bottom = std::max(bottom, b.y + b.h);
+    }
+    const int view = view_h();
+    const int margin = ui_px(6);
+    if(bottom - top + margin * 2 > view) {
+        g_scroll = top - margin;
+    } else if(top - margin < g_scroll) {
+        g_scroll = top - margin;
+    } else if(bottom + margin > g_scroll + view) {
+        g_scroll = bottom + margin - view;
+    }
+    const int max = s.max_scroll();
+    if(g_scroll < 0) g_scroll = 0;
+    if(g_scroll > max) g_scroll = max;
+}
+
+// 选中的链接在正文画布上盖一层半透明蓝框。正文永远是白纸底,所以用固定的蓝色,
+// 不跟界面主题(深色主题的 accent 是白的,在白纸上看不见)。
+void draw_link_highlight(lv_obj_t *layer, const dict::Session &s) {
+    const auto &links = s.links();
+    if(g_link_sel < 0 || g_link_sel >= (int)links.size()) return;
+    const lv_color_t col = lv_color_hex(0x3584e4);
+    const int top = bar_h();
+    const int bottom = top + view_h();
+    const int sw = ui_screen_w();
+    for(const auto &b : links[(size_t)g_link_sel].boxes) {
+        const int x0 = std::max(0, b.x);
+        const int y0 = std::max(top, top + b.y - g_scroll);
+        const int x1 = std::min(sw, b.x + b.w);
+        const int y1 = std::min(bottom, top + b.y + b.h - g_scroll);
+        if(x1 <= x0 || y1 <= y0) continue;
+        lv_obj_t *hl = ui_kit::box(layer, x0, y0, x1 - x0, y1 - y0, col, LV_OPA_30);
+        lv_obj_set_style_border_color(hl, col, 0);
+        lv_obj_set_style_border_width(hl, 2, 0);
+        lv_obj_set_style_border_opa(hl, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(hl, 2, 0);
+    }
+}
+
 // 报错面板。正文那块画布铺的是纸面底色(万象指掌这套是浅色纸、正文是深棕),而界面
 // 配色是给黑底配的 —— 直接往画布上写字就是白底白字,等于没写。所以和加载态一样,
 // 先铺一块界面底色的面板再往上写。
@@ -225,6 +273,7 @@ void open_dict(const dict::Dictionary &d) {
     g_fail_key.clear();
     g_fail_msg.clear();
     g_scroll = 0;
+    g_link_sel = -1;
     g_dirty = true;
     g_need_full = true;
 }
@@ -234,6 +283,7 @@ void lookup(const std::string &key) {
     g_fail_key.clear();
     g_fail_msg.clear();
     g_scroll = 0;
+    g_link_sel = -1;
     g_dirty = true;
     g_need_full = true;
     ui_dict::lookup(key);
@@ -241,6 +291,7 @@ void lookup(const std::string &key) {
 
 void relayout() {
     ui_dict::relayout(ui_screen_w(), view_h(), entry_font_px());
+    g_link_sel = -1;
     g_dirty = true;
     g_need_full = true;
     app_invalidate();
@@ -254,6 +305,7 @@ void ensure_viewport() {
        s->font_px() == entry_font_px())
         return;
     ui_dict::relayout(ui_screen_w(), view_h(), entry_font_px());
+    g_link_sel = -1;
     g_dirty = true;
     g_need_full = true;
     g_painted_valid = false;
@@ -284,6 +336,7 @@ void render(lv_obj_t *root) {
             const bool found = ui_dict::lookup_found();
             g_fail_msg = found ? std::string() : ui_dict::lookup_error();
             g_fail_key = found ? std::string() : g_key;
+            g_link_sel = -1;
         }
     }
 
@@ -341,7 +394,9 @@ void draw(lv_obj_t *layer) {
         // 有原因就念原因(读不出来),没有就是普通的「没这个词」。
         if(!g_fail_msg.empty()) draw_failure(layer, g_fail_msg, "按 Esc 回搜索屏换一个");
         else draw_failure(layer, "没有「" + g_fail_key + "」这个词", "按 Esc 回搜索屏换一个");
+        return;
     }
+    if(s != nullptr) draw_link_highlight(layer, *s);
 }
 
 bool key(int key) {
@@ -357,6 +412,26 @@ bool key(int key) {
     const int page = view_h() - step;
 
     switch(key) {
+    case '\t': {
+        const auto &links = s->links();
+        if(links.empty()) return true;
+        g_link_sel = (g_link_sel + 1) % (int)links.size();
+        scroll_link_into_view(*s, links[(size_t)g_link_sel]);
+        g_dirty = true;
+        app_invalidate();
+        return true;
+    }
+    case '\r':
+    case '\n': {
+        const auto &links = s->links();
+        if(g_link_sel < 0 || g_link_sel >= (int)links.size()) return true;
+        const std::string target =
+            dict::resolve_link_target(links[(size_t)g_link_sel].href);
+        if(target.empty()) return true;
+        lookup(target);
+        app_invalidate();
+        return true;
+    }
     case 'k':
     case KEY_UP:
         g_scroll -= step;

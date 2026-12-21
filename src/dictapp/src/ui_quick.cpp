@@ -42,6 +42,7 @@ struct State {
     lv_obj_t *msg1 = nullptr;
     lv_obj_t *msg2 = nullptr;
     std::vector<lv_obj_t *> cand_objs;
+    std::vector<lv_obj_t *> hl_objs;
 
     int panel_x = 0, panel_y = 0, panel_w = 0, panel_h = 0;
     int body_x = 0, body_y = 0, body_w = 0, body_h = 0;
@@ -57,6 +58,7 @@ struct State {
     int cand_off = 0;
 
     int scroll = 0;
+    int link_sel = -1;
     int painted_scroll = 0;
     bool painted_valid = false;
     bool need_full = true;
@@ -114,6 +116,13 @@ void clear_candidates() {
         if(o) lv_obj_delete(o);
     }
     g.cand_objs.clear();
+}
+
+void clear_link_hl() {
+    for(lv_obj_t *o : g.hl_objs) {
+        if(o) lv_obj_delete(o);
+    }
+    g.hl_objs.clear();
 }
 
 void show_msg(const std::string &title, const std::string &sub) {
@@ -199,6 +208,8 @@ void canvas_free() {
 
 void reset_state() {
     clear_candidates();
+    g.hl_objs.clear();
+    g.link_sel = -1;
     g.panel = nullptr;
     g.title = nullptr;
     g.status = nullptr;
@@ -252,6 +263,7 @@ void ensure_session() {
            s->font_px() == fpx)
             return;
         ui_dict::relayout(g.body_w, g.body_h, fpx);
+        g.link_sel = -1;
         g.cand_fresh = false;
         g.dirty = true;
         return;
@@ -469,10 +481,54 @@ void draw_candidates() {
     }
 }
 
+void scroll_link_into_view(const dict::Session &s, const dict::EntryLink &link) {
+    if(link.boxes.empty()) return;
+    int top = link.boxes[0].y;
+    int bottom = link.boxes[0].y + link.boxes[0].h;
+    for(const auto &b : link.boxes) {
+        top = std::min(top, b.y);
+        bottom = std::max(bottom, b.y + b.h);
+    }
+    const int view = g.body_h;
+    const int margin = ui_px(6);
+    if(bottom - top + margin * 2 > view) g.scroll = top - margin;
+    else if(top - margin < g.scroll) g.scroll = top - margin;
+    else if(bottom + margin > g.scroll + view) g.scroll = bottom + margin - view;
+    const int max = s.max_scroll();
+    if(g.scroll < 0) g.scroll = 0;
+    if(g.scroll > max) g.scroll = max;
+}
+
+void draw_link_highlight(const dict::Session &s) {
+    if(!g.panel) return;
+    const auto &links = s.links();
+    if(g.link_sel < 0 || g.link_sel >= (int)links.size()) return;
+    const lv_color_t col = lv_color_hex(0x3584e4);
+    const int x_left = g.body_x;
+    const int y_top = g.body_y;
+    const int x_right = g.body_x + g.body_w;
+    const int y_bottom = g.body_y + g.body_h;
+    for(const auto &b : links[(size_t)g.link_sel].boxes) {
+        const int x0 = std::max(x_left, g.body_x + b.x);
+        const int y0 = std::max(y_top, g.body_y + b.y - g.scroll);
+        const int x1 = std::min(x_right, g.body_x + b.x + b.w);
+        const int y1 = std::min(y_bottom, g.body_y + b.y + b.h - g.scroll);
+        if(x1 <= x0 || y1 <= y0) continue;
+        lv_obj_t *hl = mk_box(g.panel, x0, y0, x1 - x0, y1 - y0, col, LV_OPA_30);
+        lv_obj_set_style_border_color(hl, col, 0);
+        lv_obj_set_style_border_width(hl, 2, 0);
+        lv_obj_set_style_border_opa(hl, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(hl, 2, 0);
+        g.hl_objs.push_back(hl);
+        lv_obj_move_foreground(hl);
+    }
+}
+
 void update_ui() {
     if(!g.active || !g.panel) return;
     g.dirty = false;
     clear_candidates();
+    clear_link_hl();
 
     const bool busy = ui_dict::busy();
     const bool ready = ui_dict::ready();
@@ -563,7 +619,7 @@ void update_ui() {
         right = buf;
     }
     lv_label_set_text(g.status, right.c_str());
-    lv_label_set_text(g.hint, "j/k 滚动 · h/l 翻页 · Tab 返回搜索 · Esc 返回");
+    lv_label_set_text(g.hint, "j/k 滚动 · Tab 选链接 · Enter 跳转 · F10 返回");
 
     if(g.lookup_pending || busy) {
         const std::string stage = ui_dict::stage();
@@ -579,9 +635,9 @@ void update_ui() {
     }
     if(g.fail) {
         if(!g.fail_msg.empty())
-            show_msg(g.fail_msg, "按 Esc 返回 · Tab 回到搜索");
+            show_msg(g.fail_msg, "按 Esc 返回 · F10 回到搜索");
         else
-            show_msg("没有「" + g.looked_key + "」这个词", "按 Esc 返回 · Tab 回到搜索");
+            show_msg("没有「" + g.looked_key + "」这个词", "按 Esc 返回 · F10 回到搜索");
         if(g.canvas) lv_obj_add_flag(g.canvas, LV_OBJ_FLAG_HIDDEN);
         return;
     }
@@ -596,6 +652,7 @@ void update_ui() {
         lv_obj_clear_flag(g.canvas, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(g.canvas);
         paint_entry();
+        draw_link_highlight(*s);
     }
 }
 
@@ -607,6 +664,7 @@ void finish_lookup_if_ready() {
         g.fail = !found;
         g.fail_msg = found ? std::string() : ui_dict::lookup_error();
         g.scroll = 0;
+        g.link_sel = -1;
         g.painted_valid = false;
         g.need_full = true;
     } else {
@@ -624,6 +682,7 @@ void start_lookup(const std::string &term) {
     g.fail = false;
     g.fail_msg.clear();
     g.scroll = 0;
+    g.link_sel = -1;
     g.painted_valid = false;
     g.need_full = true;
     g.cands.clear();
@@ -686,8 +745,9 @@ bool handle_entry_key(int key) {
         g.dirty = true;
         return true;
     }
-    if(k == '\t') {
+    if(k == KEY_FILE_BASE) {
         g.entry = false;
+        g.link_sel = -1;
         g.cands.clear();
         g.cand_fresh = false;
         g.dirty = true;
@@ -701,6 +761,26 @@ bool handle_entry_key(int key) {
     if(g.lookup_pending || ui_dict::busy()) return true;
     dict::Session *s = ui_dict::session();
     if(s == nullptr) return true;
+    if(k == '\t') {
+        const auto &links = s->links();
+        if(links.empty()) return true;
+        g.link_sel = (g.link_sel + 1) % (int)links.size();
+        scroll_link_into_view(*s, links[(size_t)g.link_sel]);
+        g.dirty = true;
+        return true;
+    }
+    if(k == '\n') {
+        const auto &links = s->links();
+        if(g.link_sel >= 0 && g.link_sel < (int)links.size()) {
+            const std::string target =
+                dict::resolve_link_target(links[(size_t)g.link_sel].href);
+            if(!target.empty()) {
+                start_lookup(target);
+                return true;
+            }
+        }
+        return true;
+    }
     const int max = s->max_scroll();
     const int step = std::max(1, s->font_px() * 3 / 2);
     const int page = g.body_h - step;
@@ -753,6 +833,7 @@ void close() {
     if(!g.active) return;
     g.active = false;
     clear_candidates();
+    clear_link_hl();
     if(g.panel) {
         lv_obj_delete(g.panel);
     }

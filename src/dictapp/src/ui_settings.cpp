@@ -228,7 +228,7 @@ void draw(lv_obj_t *layer) {
 
 bool key(int key) {
     switch(key) {
-    // Tab 是切屏键,不吃 —— 让它漏回 ui.cpp。
+    // F10 是切屏键(在 ui.cpp 里先截走了),Tab 这里没有用,直接放走。
     case '\t':
         return false;
     case KEY_UP:
