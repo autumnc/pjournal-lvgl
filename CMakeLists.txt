@@ -270,6 +270,49 @@ else()
     message(STATUS "yong 后端关闭(${PJOURNAL_YONG_DIR}/include/yong.h 不存在)")
 endif()
 
+# 独立词典可执行文件(pjournal-dict)复用的 pjournal 宿主核心:设置、背光、
+# 输入法/输入/控制台。单独成库,include 路径只给 pjournal 的,和 dictapp 里的
+# 同名头(settings.h/font_manager.h…)互不污染。
+set(PJOURNAL_DICT_CORE_SRCS
+    src/safe_file.cpp
+    src/esp32_compat.cpp
+    src/settings.cpp
+    src/backlight.cpp
+    src/linux_ime.cpp
+    src/linux_input.cpp
+    src/linux_console.cpp
+    src/fcitx5_ime.cpp
+    port/esp32_main/ime/IME.cpp
+    port/esp32_main/ime/yong_pinyin.cpp
+    port/esp32_main/ime/yong_dict.cpp)
+if(PJOURNAL_RIME)
+    list(APPEND PJOURNAL_DICT_CORE_SRCS src/rime_ime.cpp)
+endif()
+add_library(pjournal_dict_core STATIC
+    ${PJOURNAL_DICT_CORE_SRCS}
+    ${PJOURNAL_EMBED_OBJS})
+target_include_directories(pjournal_dict_core PRIVATE
+    include third_party/freetype/include port/esp32_main port/esp32_main/ime)
+target_compile_options(pjournal_dict_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_libraries(pjournal_dict_core PRIVATE lvgl freetype m pthread)
+if(PJOURNAL_RIME)
+    target_compile_definitions(pjournal_dict_core PRIVATE PJOURNAL_HAS_RIME)
+    target_include_directories(pjournal_dict_core PRIVATE ${PJOURNAL_RIME_INCLUDE_DIR})
+    target_link_libraries(pjournal_dict_core PUBLIC ${PJOURNAL_RIME_LIBRARY})
+endif()
+if(TARGET pjournal_yong)
+    target_link_libraries(pjournal_dict_core PRIVATE pjournal_yong)
+endif()
+if(PJOURNAL_FCITX5)
+    target_include_directories(pjournal_dict_core PRIVATE ${GIO2_INCLUDE_DIRS})
+    if(PJOURNAL_STATIC)
+        target_link_libraries(pjournal_dict_core PUBLIC
+            -Wl,--start-group ${GIO2_STATIC_LDFLAGS} -Wl,--end-group)
+    else()
+        target_link_libraries(pjournal_dict_core PUBLIC PkgConfig::GIO2)
+    endif()
+endif()
+
 add_executable(pjournal-lvgl
     src/main.cpp
     src/safe_file.cpp
@@ -289,6 +332,7 @@ add_executable(pjournal-lvgl
     src/webdav_sync.cpp
     src/file_manager_server.cpp
     src/app_ui.cpp
+    src/update_check.cpp
     src/clip_history.cpp
     src/clip_web.cpp
     src/text_utils.cpp
@@ -320,6 +364,9 @@ add_executable(pjournal-lvgl
 
 target_include_directories(pjournal-lvgl PRIVATE include third_party/freetype/include port/esp32_main port/esp32_main/ime)
 target_link_libraries(pjournal-lvgl PRIVATE lvgl freetype m pthread dictapp)
+target_compile_definitions(pjournal-lvgl PRIVATE
+    PJOURNAL_VERSION="${PROJECT_VERSION}"
+    PJOURNAL_DICT_VERSION="${PROJECT_VERSION}")
 
 # 直连 librime:走设备上那份动态库(静态 .a 缺一堆依赖)。动态链接后主程序
 # 也不再能 -static,上面已经强制关掉 PJOURNAL_STATIC。
@@ -365,7 +412,28 @@ if(PJOURNAL_STATIC)
     target_link_options(pjournal-lvgl PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
 
-install(TARGETS pjournal-lvgl RUNTIME DESTINATION bin)
+# 独立词典程序。和 pjournal 用同一套 dictapp + 宿主核心,方便单独发布/更新。
+add_executable(pjournal-dict src/main_dict.cpp)
+target_include_directories(pjournal-dict PRIVATE include)
+target_link_libraries(pjournal-dict PRIVATE
+    dictapp pjournal_dict_core lvgl freetype mdict litehtml z m pthread)
+target_compile_definitions(pjournal-dict PRIVATE
+    PJOURNAL_VERSION="${PROJECT_VERSION}"
+    PJOURNAL_DICT_VERSION="${PROJECT_VERSION}")
+target_compile_options(pjournal-dict PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_link_options(pjournal-dict PRIVATE -Wl,-z,noexecstack)
+if(PJOURNAL_RIME AND CMAKE_CROSSCOMPILING)
+    target_link_options(pjournal-dict PRIVATE
+        "-L${PJOURNAL_SYSROOT}/usr/lib"
+        "-L${PJOURNAL_SYSROOT}/lib"
+        "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/usr/lib"
+        "-Wl,-rpath-link,${PJOURNAL_SYSROOT}/lib")
+endif()
+if(PJOURNAL_STATIC)
+    target_link_options(pjournal-dict PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+
+install(TARGETS pjournal-lvgl pjournal-dict RUNTIME DESTINATION bin)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -385,6 +453,7 @@ if(BUILD_TESTING)
         src/flomo_http.cpp
         src/flomo_api.cpp
         src/flomo_db.cpp
+        src/update_check.cpp
         src/term_vt.cpp
         src/term_sixel.cpp
         src/term_theme.cpp

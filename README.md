@@ -413,6 +413,8 @@ pjournal-lvgl 是运行在 Linux 帧缓冲上的个人日记工具：写作、�
 
 设备：背光亮度、WiFi 开关与管理、输入法与模糊音、词库管理、文件管理密码、重新加载。
 
+软件更新：包含「日记软件更新」和「词典更新」。进入后会读取 GitHub 最新 release，显示当前版本、远程版本（当前版本已是最新，或有更新）；有更新时自动下载并显示进度条，下载完成后自动替换对应程序并重启主程序。release 资产分别命名为 `pjournal-lvgl-<版本>-armv7` 与 `pjournal-dict-<版本>-armv7`。
+
 ### 主题
 
 界面和 Markdown 渲染都跟随主题：黑底白字、白底黑字、高对比、纸质 Sepia、Solarized 暗 / 亮、Gruvbox 暗 / 亮、Nord、Dracula。
@@ -495,6 +497,8 @@ cmake -S . -B build-arm-rime \
 cmake --build build-arm-rime -j
 ```
 
+构建同时产出主程序 `pjournal-lvgl` 和独立词典程序 `pjournal-dict`。
+
 本机 x86 构建与测试：
 
 ```sh
@@ -507,7 +511,9 @@ ctest --test-dir build-x86 --output-on-failure
 
 ```sh
 arm-linux-gnueabihf-strip build-arm-rime/pjournal-lvgl
+arm-linux-gnueabihf-strip build-arm-rime/pjournal-dict
 scp build-arm-rime/pjournal-lvgl root@192.168.50.251:/root/pjournal-lvgl.new
+scp build-arm-rime/pjournal-dict root@192.168.50.251:/root/pjournal-dict.new
 ```
 
 常用构建选项：

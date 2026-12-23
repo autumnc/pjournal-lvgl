@@ -14,6 +14,7 @@
 #include "term_vt.h"
 #include "text_utils.h"
 #include "clip_history.h"
+#include "update_check.h"
 
 #include <clocale>
 #include <cstdlib>
@@ -534,6 +535,36 @@ static int test_journal_template() {
     return 0;
 }
 
+static int test_update_versions() {
+    if(compare_versions("1.5.3", "1.5.3") != 0) return fail("version equal mismatch");
+    if(compare_versions("1.5.10", "1.5.3") <= 0) return fail("version numeric segment mismatch");
+    if(compare_versions("v1.5.3", "1.5.3") != 0) return fail("version v prefix mismatch");
+    if(compare_versions("2.0", "1.9.9") <= 0) return fail("version major mismatch");
+    if(compare_versions("1.5.3", "1.5.4") >= 0) return fail("version less mismatch");
+    if(compare_versions("1.5.3", "1.5.3.1") >= 0) return fail("version missing segment mismatch");
+    return 0;
+}
+
+static int test_update_release_parse() {
+    const std::string json =
+        "{\"assets\":["
+        "{\"name\":\"other.bin\",\"browser_download_url\":\"https://example/a\"},"
+        "{\"name\":\"pjournal-lvgl-1.6.0-armv7\",\"browser_download_url\":\"https://example/pj\"},"
+        "{\"name\":\"pjournal-dict-1.6.0-armv7\",\"browser_download_url\":\"https://example/dict\"}"
+        "]}";
+    std::string rv, url, err;
+    if(!parse_release_asset(json, "pjournal-lvgl-", rv, url, err))
+        return fail("release parse lvgl failed");
+    if(rv != "1.6.0" || url != "https://example/pj") return fail("release parse lvgl mismatch");
+    if(!parse_release_asset(json, "pjournal-dict-", rv, url, err))
+        return fail("release parse dict failed");
+    if(rv != "1.6.0" || url != "https://example/dict") return fail("release parse dict mismatch");
+    if(parse_release_asset(json, "pjournal-missing-", rv, url, err))
+        return fail("release parse missing accepted");
+    if(err.empty()) return fail("release parse missing error empty");
+    return 0;
+}
+
 int main() {
     if(hash::md5_hex("") != "d41d8cd98f00b204e9800998ecf8427e") return fail("md5 empty mismatch");
     if(hash::md5_hex("abc") != "900150983cd24fb0d6963f7d28e17f72") return fail("md5 abc mismatch");
@@ -557,5 +588,7 @@ int main() {
     if(int rc = test_clip_history()) return rc;
     if(int rc = test_journal_template()) return rc;
     if(int rc = test_json_depth_guard()) return rc;
+    if(int rc = test_update_versions()) return rc;
+    if(int rc = test_update_release_parse()) return rc;
     return 0;
 }

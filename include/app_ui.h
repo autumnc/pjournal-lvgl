@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 void app_ui_create();
 void app_ui_reload_theme();
 void app_ui_reload_font();
@@ -15,3 +17,7 @@ bool app_ui_reload_requested();
 
 // 供浮墨屏等子模块返回主面板。内部走 goto_screen(Main),会触发子屏的收尾逻辑。
 void app_ui_return_to_main();
+
+// 启动时缓存下来的主程序真实路径。更新替换后 /proc/self/exe 会变成 "(deleted)",
+// 重启用这个路径。
+const std::string &app_ui_exe_path();

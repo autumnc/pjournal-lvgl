@@ -5,6 +5,7 @@
 #include "clip_web.h"
 #include "dict_screen.h"
 #include "file_manager_server.h"
+#include "flomo_http.h"
 #include "flomo_screen.h"
 #include "font_manager.h"
 #include "hash_utils.h"
@@ -19,6 +20,7 @@
 #include "settings.h"
 #include "terminal_screen.h"
 #include "text_utils.h"
+#include "update_check.h"
 #include "vertical_layout.h"
 #include "webdav_sync.h"
 #include "weather_client.h"
@@ -46,6 +48,7 @@
 #include <functional>
 #include <linux/fb.h>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <net/if.h>
 #include <set>
@@ -70,6 +73,7 @@ enum class Screen {
     Sync,
     SettingText,
     Settings,
+    SoftwareUpdate,
     Wifi,
     Inspiration,
     Dict,
@@ -77,6 +81,25 @@ enum class Screen {
     Help,
     AiChat,
 };
+
+#ifndef PJOURNAL_VERSION
+#define PJOURNAL_VERSION "1.5.3"
+#endif
+#ifndef PJOURNAL_DICT_VERSION
+#define PJOURNAL_DICT_VERSION PJOURNAL_VERSION
+#endif
+
+// 程序自己的真实路径要在第一次替换前记下来:更新时先 rename 旧程序再放进新的,
+// 之后 /proc/self/exe 会变成 "… (deleted)",再照着 exec 就起不来了。
+static std::string g_exe_path;
+const std::string &app_ui_exe_path() {
+    if(g_exe_path.empty()) {
+        char buf[4096] = {};
+        const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+        if(n > 0) g_exe_path.assign(buf, (size_t)n);
+    }
+    return g_exe_path;
+}
 
 struct Theme {
     lv_color_t bg;
@@ -4846,11 +4869,53 @@ static void render_outline() {
     }
 }
 
+enum SetGroup {
+    SG_MODE, SG_EDITOR, SG_IME, SG_FILE, SG_CONNECT, SG_ACCOUNT, SG_PERSONAL, SG_UPDATE, SG_COUNT
+};
+
+static const char *setting_group_label(SetGroup g) {
+    switch(g) {
+    case SG_MODE: return "模式设置";
+    case SG_EDITOR: return "文本编辑器";
+    case SG_IME: return "输入法设置";
+    case SG_FILE: return "文件管理";
+    case SG_CONNECT: return "连接管理";
+    case SG_ACCOUNT: return "账号相关";
+    case SG_PERSONAL: return "个人信息";
+    case SG_UPDATE: return "软件更新";
+    default: return "";
+    }
+}
+
 struct SetItem {
     std::string key;  // 设置键;文本字段直接对应 g_settings 的键
     std::string label;
     std::string value;
+    SetGroup group;
 };
+
+// 浏览列表的行模型: 每个分组前插一行可折叠的组标题, 默认全部折叠。
+struct SetRow {
+    bool header;
+    SetGroup group;
+    int item;  // SetItem 下标, 组标题为 -1
+};
+static bool g_setting_group_open[SG_COUNT];
+
+static std::vector<SetRow> setting_rows(const std::vector<SetItem> &items) {
+    std::vector<SetRow> rows;
+    for(int g = 0; g < SG_COUNT; ++g) {
+        bool has = false;
+        for(const SetItem &it : items)
+            if((int)it.group == g) { has = true; break; }
+        if(!has) continue;
+        rows.push_back({true, (SetGroup)g, -1});
+        if(!g_setting_group_open[g]) continue;
+        for(int i = 0; i < (int)items.size(); ++i)
+            if((int)items[i].group == g) rows.push_back({false, (SetGroup)g, i});
+    }
+    return rows;
+}
 
 // 背光档位。最低 5%:这台机器的背光是 raw PWM,dm250 上又没有独立亮度键,
 // 调到全黑就再也摸不回来了,所以不留 0% 这一档。
@@ -5148,6 +5213,337 @@ static const WifiStatus &settings_wifi_status() {
     return st;
 }
 
+enum class UpdateKind { Journal, Dict };
+enum class UpdatePhase { Idle, Checking, Latest, Downloading, Installing, Failed };
+
+struct UpdateCheckResult {
+    uint32_t gen = 0;
+    bool ok = false;
+    std::string value;  // 远程版本\n下载地址
+    std::string error;
+};
+
+struct UpdateState {
+    UpdateKind kind = UpdateKind::Journal;
+    UpdatePhase phase = UpdatePhase::Idle;
+    std::string current_version;
+    std::string remote_version;
+    std::string download_url;
+    std::string error;
+    std::atomic<int64_t> downloaded{0};
+    std::atomic<int64_t> total{0};
+    std::atomic<bool> download_done{false};
+    std::atomic<bool> download_ok{false};
+    std::mutex mutex;
+    std::string download_error;
+    uint32_t next_progress_render_ms = 0;
+};
+
+static UpdateState g_update;
+static std::atomic<uint32_t> g_update_gen{0};
+static std::mutex g_update_check_mutex;
+static std::shared_ptr<UpdateCheckResult> g_update_check_result;
+
+static std::string format_bytes(int64_t bytes) {
+    if(bytes < 0) bytes = 0;
+    char buf[64];
+    if(bytes >= 1024LL * 1024 * 1024)
+        snprintf(buf, sizeof(buf), "%.2f GB", (double)bytes / (1024.0 * 1024.0 * 1024.0));
+    else if(bytes >= 1024LL * 1024)
+        snprintf(buf, sizeof(buf), "%.1f MB", (double)bytes / (1024.0 * 1024.0));
+    else if(bytes >= 1024)
+        snprintf(buf, sizeof(buf), "%.1f KB", (double)bytes / 1024.0);
+    else
+        snprintf(buf, sizeof(buf), "%lld B", (long long)bytes);
+    return buf;
+}
+
+static std::string update_target_path(UpdateKind kind) {
+    if(kind == UpdateKind::Dict) {
+        const char *override_path = getenv("PJOURNAL_DICT_BIN");
+        if(override_path && *override_path) return override_path;
+        const std::string exe = app_ui_exe_path();
+        if(exe.empty()) return std::string();
+        const size_t slash = exe.rfind('/');
+        const std::string dir = slash == std::string::npos ? std::string(".") : exe.substr(0, slash);
+        return dir + "/pjournal-dict";
+    }
+    return app_ui_exe_path();
+}
+
+static std::string update_status_text() {
+    switch(g_update.phase) {
+    case UpdatePhase::Idle:
+    case UpdatePhase::Checking: return "正在检查更新...";
+    case UpdatePhase::Latest: return "当前版本已是最新版本";
+    case UpdatePhase::Downloading:
+    case UpdatePhase::Installing: return "有更新";
+    case UpdatePhase::Failed: return "更新失败";
+    }
+    return "";
+}
+
+static void update_start_check(UpdateKind kind) {
+    const uint32_t gen = ++g_update_gen;
+    g_update.kind = kind;
+    g_update.phase = UpdatePhase::Checking;
+    g_update.current_version =
+        kind == UpdateKind::Journal ? std::string(PJOURNAL_VERSION) : std::string(PJOURNAL_DICT_VERSION);
+    g_update.remote_version.clear();
+    g_update.download_url.clear();
+    g_update.error.clear();
+    g_update.downloaded.store(0);
+    g_update.total.store(0);
+    g_update.download_done.store(false);
+    g_update.download_ok.store(false);
+    g_update.next_progress_render_ms = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_update_check_mutex);
+        g_update_check_result.reset();
+    }
+    const std::string prefix = kind == UpdateKind::Journal ? "pjournal-lvgl-" : "pjournal-dict-";
+    try {
+        std::thread([gen, prefix]() {
+            UpdateCheckResult res;
+            res.gen = gen;
+            try {
+                HttpResult h = http_request(
+                    "GET", "https://api.github.com/repos/autumnc/pjournal-lvgl/releases/latest",
+                    {"Accept: application/vnd.github+json", "User-Agent: pjournal-lvgl"}, "", 15000);
+                if(!h.ok) {
+                    res.ok = false;
+                    res.error = h.error.empty() ? "网络请求失败" : h.error;
+                } else if(h.status != 200) {
+                    res.ok = false;
+                    res.error = "HTTP " + std::to_string(h.status);
+                } else {
+                    std::string rv, url, err;
+                    if(parse_release_asset(h.body, prefix, rv, url, err)) {
+                        res.ok = true;
+                        res.value = rv + "\n" + url;
+                    } else {
+                        res.ok = false;
+                        res.error = err.empty() ? "发布信息解析失败" : err;
+                    }
+                }
+            } catch(...) {
+                res.ok = false;
+                res.error = "检查更新失败";
+            }
+            std::lock_guard<std::mutex> lk(g_update_check_mutex);
+            if(gen == g_update_gen.load(std::memory_order_acquire))
+                g_update_check_result = std::make_shared<UpdateCheckResult>(res);
+        }).detach();
+    } catch(...) {
+        if(gen == g_update_gen.load()) {
+            g_update.phase = UpdatePhase::Failed;
+            g_update.error = "无法启动检查任务";
+        }
+    }
+}
+
+static void update_start_download() {
+    const std::string url = g_update.download_url;
+    const std::string target = update_target_path(g_update.kind);
+    if(url.empty() || target.empty()) {
+        g_update.phase = UpdatePhase::Failed;
+        g_update.error = "无法确定更新文件位置";
+        return;
+    }
+    const uint32_t gen = g_update_gen.load();
+    g_update.phase = UpdatePhase::Downloading;
+    g_update.downloaded.store(0);
+    g_update.total.store(0);
+    g_update.download_done.store(false);
+    g_update.download_ok.store(false);
+    g_update.next_progress_render_ms = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_update.mutex);
+        g_update.download_error.clear();
+    }
+    try {
+        std::thread([url, target, gen]() {
+            const std::string tmp = target + ".download";
+            std::string err;
+            bool ok = false;
+            try {
+                ok = download_to_file(url, tmp, g_update.downloaded, g_update.total, err);
+            } catch(...) {
+                ok = false;
+                err = "下载失败";
+            }
+            if(gen != g_update_gen.load(std::memory_order_acquire)) return;
+            {
+                std::lock_guard<std::mutex> lk(g_update.mutex);
+                g_update.download_error = ok ? std::string() : (err.empty() ? "下载失败" : err);
+            }
+            g_update.download_ok.store(ok, std::memory_order_release);
+            g_update.download_done.store(true, std::memory_order_release);
+        }).detach();
+    } catch(...) {
+        g_update.phase = UpdatePhase::Failed;
+        g_update.error = "无法启动下载任务";
+    }
+}
+
+static void update_poll() {
+    UpdateCheckResult res;
+    bool has_result = false;
+    {
+        std::lock_guard<std::mutex> lk(g_update_check_mutex);
+        if(g_update_check_result && g_update_check_result->gen == g_update_gen.load()) {
+            res = *g_update_check_result;
+            g_update_check_result.reset();
+            has_result = true;
+        }
+    }
+    if(has_result) {
+        if(res.ok) {
+            const size_t nl = res.value.find('\n');
+            const std::string rv = nl == std::string::npos ? res.value : res.value.substr(0, nl);
+            const std::string url = nl == std::string::npos ? std::string() : res.value.substr(nl + 1);
+            g_update.remote_version = rv;
+            g_update.download_url = url;
+            if(!rv.empty() && !url.empty() &&
+               compare_versions(rv, g_update.current_version) > 0) {
+                update_start_download();
+            } else {
+                g_update.phase = UpdatePhase::Latest;
+            }
+        } else {
+            g_update.phase = UpdatePhase::Failed;
+            g_update.error = res.error.empty() ? "检查更新失败" : res.error;
+        }
+        if(g_screen == Screen::SoftwareUpdate) render();
+    }
+
+    if(g_update.phase == UpdatePhase::Downloading &&
+       g_update.download_done.load(std::memory_order_acquire)) {
+        const bool ok = g_update.download_ok.load(std::memory_order_relaxed);
+        std::string err;
+        {
+            std::lock_guard<std::mutex> lk(g_update.mutex);
+            err = g_update.download_error;
+        }
+        g_update.download_done.store(false, std::memory_order_relaxed);
+        if(!ok) {
+            g_update.phase = UpdatePhase::Failed;
+            g_update.error = err.empty() ? "下载失败" : err;
+            if(g_screen == Screen::SoftwareUpdate) render();
+        } else {
+            g_update.phase = UpdatePhase::Installing;
+            const std::string target = update_target_path(g_update.kind);
+            const std::string tmp = target + ".download";
+            std::string replace_error;
+            if(target.empty() || !replace_executable(target, tmp, replace_error)) {
+                g_update.phase = UpdatePhase::Failed;
+                g_update.error = replace_error.empty() ? "替换程序失败" : replace_error;
+                if(!tmp.empty()) unlink(tmp.c_str());
+                if(g_screen == Screen::SoftwareUpdate) render();
+            } else {
+                app_ui_request_reload();
+                return;
+            }
+        }
+    }
+
+    if(g_update.phase == UpdatePhase::Downloading && g_screen == Screen::SoftwareUpdate) {
+        const uint32_t now = lv_tick_get();
+        if(g_update.next_progress_render_ms == 0 ||
+           (int32_t)(now - g_update.next_progress_render_ms) >= 0) {
+            g_update.next_progress_render_ms = now + 100;
+            render();
+        }
+    }
+}
+
+static void update_open(UpdateKind kind) {
+    if(g_update.phase == UpdatePhase::Downloading ||
+       g_update.phase == UpdatePhase::Installing) {
+        goto_screen(Screen::SoftwareUpdate);
+        return;
+    }
+    goto_screen(Screen::SoftwareUpdate);
+    update_start_check(kind);
+    render();
+}
+
+static void render_update() {
+    clear_root();
+    const bool is_dict = g_update.kind == UpdateKind::Dict;
+    label(g_root, is_dict ? "词典更新" : "日记软件更新", 8, 8, 1008, 32);
+    auto row = [](const std::string &key, const std::string &value, int y) {
+        lv_obj_t *r = box(g_root, 8, y, 1008, 56, false);
+        label(r, key + ": " + value, 6, 10, 988, 34);
+    };
+    row("当前版本", g_update.current_version.empty() ? "未知" : g_update.current_version, 72);
+    row("远程版本",
+        g_update.phase == UpdatePhase::Checking || g_update.phase == UpdatePhase::Idle
+            ? "获取中..."
+            : (g_update.remote_version.empty() ? "未知" : g_update.remote_version),
+        140);
+    row("更新状态", update_status_text(), 208);
+
+    if(g_update.phase == UpdatePhase::Downloading ||
+       g_update.phase == UpdatePhase::Installing) {
+        const int64_t downloaded = g_update.downloaded.load();
+        const int64_t total = g_update.total.load();
+        int pct = 0;
+        if(total > 0) {
+            pct = (int)(downloaded * 100 / total);
+            if(pct < 0) pct = 0;
+            if(pct > 100) pct = 100;
+        }
+        lv_obj_t *bar = box(g_root, 8, 296, 1008, 36, false);
+        if(pct > 0) {
+            lv_obj_t *fill = lv_obj_create(bar);
+            lv_obj_remove_style_all(fill);
+            lv_obj_set_pos(fill, 0, 0);
+            lv_obj_set_size(fill, lv_obj_get_content_width(bar) * pct / 100,
+                            lv_obj_get_content_height(bar));
+            lv_obj_set_style_bg_color(fill, g_theme.accent, 0);
+            lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+            lv_obj_remove_flag(fill, LV_OBJ_FLAG_SCROLLABLE);
+        }
+        std::string info;
+        if(g_update.phase == UpdatePhase::Installing) {
+            info = "下载完成，正在替换程序...";
+        } else {
+            info = "正在下载 " + format_bytes(downloaded);
+            if(total > 0)
+                info += " / " + format_bytes(total) + " (" + std::to_string(pct) + "%)";
+        }
+        label(g_root, info, 8, 344, 1008, 34);
+    }
+    if(!g_update.error.empty()) {
+        lv_obj_t *e = label(g_root, "错误: " + g_update.error, 8, 396, 1008, 68);
+        lv_obj_set_style_text_color(e, g_theme.muted, 0);
+    }
+    draw_status_bar("Esc返回  r重新检查  更新中请勿断电");
+}
+
+static void handle_update(int key) {
+    if(key == 27 || key == 'q' || key == 'Q') {
+        goto_screen(Screen::Settings);
+        return;
+    }
+    if(key == 'r' || key == 'R') {
+        if(g_update.phase == UpdatePhase::Downloading ||
+           g_update.phase == UpdatePhase::Installing) {
+            set_status("正在更新，请稍候");
+            return;
+        }
+        if(g_update.phase == UpdatePhase::Checking) {
+            set_status("正在检查更新...");
+            return;
+        }
+        update_start_check(g_update.kind);
+        render();
+        return;
+    }
+    render();
+}
+
 static std::vector<SetItem> settings_items() {
     std::string im = g_settings.input_mode();
     std::string input = im == "rime" ? "rime+雾凇"
@@ -5160,55 +5556,75 @@ static std::vector<SetItem> settings_items() {
     ime.ensureUserDictLoaded();
     const WifiStatus &wst = settings_wifi_status();
     std::vector<SetItem> v = {
-        {"theme", "主题", theme_def(g_settings.theme())->label},
-        {"app_mode", "工作模式", appModeLabel},
-        {"home_view", "主页视图", g_settings.home_view() == "month" ? "月视图" : "周视图"},
-        {"ui_font_size", "界面字号", std::to_string(g_settings.ui_font_size())},
-        {"font_size", "文字编辑字号", std::to_string(g_settings.font_size())},
-        {"ime_font_size", "输入法字号", std::to_string(g_settings.ime_font_size())},
-        {"font_file", "正文字体", g_settings.font_file().empty() ? g_fonts.default_font_path() : g_settings.font_file()},
-        {"font_bold_file", "粗体字体",
-         g_settings.font_bold_file().empty() ? "(伪粗体)" : g_settings.font_bold_file()},
-        {"font_italic_file", "斜体字体",
-         g_settings.font_italic_file().empty() ? "(伪斜体)" : g_settings.font_italic_file()},
-        {"journal_dir", "保存位置", g_settings.journal_dir()},
+        // 模式设置
+        {"theme", "主题", theme_def(g_settings.theme())->label, SG_MODE},
+        {"app_mode", "工作模式", appModeLabel, SG_MODE},
+        {"home_view", "主页视图", g_settings.home_view() == "month" ? "月视图" : "周视图", SG_MODE},
+        {"ui_font_size", "界面字号", std::to_string(g_settings.ui_font_size()), SG_MODE},
         {"journal_template", "模板日记",
-         setting_option_label("journal_template", setting_current_value("journal_template"))},
-        {"webdav_url", "WebDAV URL", g_settings.get("webdav_url", "")},
-        {"webdav_user", "WebDAV 用户", g_settings.get("webdav_user", "")},
-        {"webdav_pass", "WebDAV 密码", g_settings.get("webdav_pass", "").empty() ? "" : "******"},
-        {"webdav_dir", "远程目录",
-         g_settings.get("webdav_dir", "").empty() ? "(默认 journal)" : g_settings.get("webdav_dir", "")},
-        {"input_mode", "输入法", input},
-        {"ime_fuzzy", "拼音模糊音", setting_option_label("ime_fuzzy", g_settings.imeFuzzy())},
-        {"ime_predict_mode", "联想候选", setting_option_label("ime_predict_mode", g_settings.imePredictMode())},
-        {"letter_sel_key", "字母选字按键", setting_option_label("letter_sel_key", g_settings.letterSelKey())},
-        {"ime_sentence", "整句候选", g_settings.imeSentence() ? "开" : "关"},
-        {"ime_doc_context", "正文词优先", g_settings.imeDocContext() ? "开" : "关"},
-        {"ime_candidate_highlight", "候选高亮", g_settings.imeCandidateHighlight() ? "开" : "关"},
-        {"wifi_power", "WiFi开关", g_wifi.powered() ? "开" : "关"},
+         setting_option_label("journal_template", setting_current_value("journal_template")), SG_MODE},
+        {"reload", "重新加载", "应用输入法等更改", SG_MODE},
+        // 文本编辑器
+        {"editor_orientation", "文字方向", editor_vertical() ? "竖排" : "横排", SG_EDITOR},
+        {"editor_mode", "编辑模式", editor_mode_label(), SG_EDITOR},
+        {"font_size", "文字编辑字号", std::to_string(g_settings.font_size()), SG_EDITOR},
+        {"font_file", "正文字体", g_settings.font_file().empty() ? g_fonts.default_font_path() : g_settings.font_file(), SG_EDITOR},
+        {"font_bold_file", "粗体字体",
+         g_settings.font_bold_file().empty() ? "(伪粗体)" : g_settings.font_bold_file(), SG_EDITOR},
+        {"font_italic_file", "斜体字体",
+         g_settings.font_italic_file().empty() ? "(伪斜体)" : g_settings.font_italic_file(), SG_EDITOR},
+        {"line_spacing", "行距", setting_option_label("line_spacing", std::to_string(g_settings.line_spacing())), SG_EDITOR},
+        {"md_render", "Markdown渲染", g_settings.markdown_render() ? "开" : "关", SG_EDITOR},
+        {"first_line_indent", "首行缩进", g_settings.first_line_indent() ? "开" : "关", SG_EDITOR},
+        {"auto_save", "自动保存", g_settings.auto_save() ? "开" : "关", SG_EDITOR},
+        {"recovery_draft", "恢复草稿", g_settings.recovery_draft() ? "开" : "关", SG_EDITOR},
+        {"version_history", "历史版本", g_settings.version_history() ? "开" : "关", SG_EDITOR},
+        // 输入法设置
+        {"input_mode", "输入法", input, SG_IME},
+        {"ime_font_size", "输入法字号", std::to_string(g_settings.ime_font_size()), SG_IME},
+        {"ime_fuzzy", "拼音模糊音", setting_option_label("ime_fuzzy", g_settings.imeFuzzy()), SG_IME},
+        {"ime_predict_mode", "联想候选", setting_option_label("ime_predict_mode", g_settings.imePredictMode()), SG_IME},
+        {"ime_sentence", "整句候选", g_settings.imeSentence() ? "开" : "关", SG_IME},
+        {"ime_doc_context", "正文词优先", g_settings.imeDocContext() ? "开" : "关", SG_IME},
+        {"ime_candidate_highlight", "候选高亮", g_settings.imeCandidateHighlight() ? "开" : "关", SG_IME},
+        {"letter_sel_key", "字母选字按键", setting_option_label("letter_sel_key", g_settings.letterSelKey()), SG_IME},
+        {"dict", "词库管理",
+         "固定 " + std::to_string(ime.userDictSize(IME::FIXED_DICT)) + " / 动态 " +
+             std::to_string(ime.userDictSize(IME::DYNAMIC_DICT)) + " / 联想 " +
+             std::to_string(ime.userDictSize(IME::PREDICT_DICT)), SG_IME},
+        // 文件管理
+        {"journal_dir", "保存位置", g_settings.journal_dir(), SG_FILE},
+        {"file_mgr", "文件管理",
+         file_manager_server_running() ? ("运行中 :" + std::to_string(file_manager_server_get_port()))
+                                       : "已停止", SG_FILE},
+        {"file_mgr_token", "文件管理密码", g_settings.get("file_mgr_token", "").empty() ? "" : "******", SG_FILE},
+        // 连接管理
+        {"wifi_power", "WiFi开关", g_wifi.powered() ? "开" : "关", SG_CONNECT},
         {"wifi", "WiFi管理",
-         !g_wifi.powered() ? "已关闭" : (wst.connected ? ("已连接 " + wst.ssid) : "未连接")},
-        {"md_render", "Markdown渲染", g_settings.markdown_render() ? "开" : "关"},
-        {"first_line_indent", "首行缩进", g_settings.first_line_indent() ? "开" : "关"},
-        {"line_spacing", "行距", setting_option_label("line_spacing", std::to_string(g_settings.line_spacing()))},
-        {"version_history", "历史版本", g_settings.version_history() ? "开" : "关"},
-        {"auto_save", "自动保存", g_settings.auto_save() ? "开" : "关"},
-        {"recovery_draft", "恢复草稿", g_settings.recovery_draft() ? "开" : "关"},
-        {"deepseek_key", "Deepseek Key", g_settings.get("deepseek_key", "").empty() ? "" : "******"},
-        {"polish_prompt", "润色提示词", g_settings.get("polish_prompt", "").empty() ? "(未设置)" : "(已设置)"},
-        {"flomo_email", "Flomo 邮箱", g_settings.get("flomo_email", "")},
-        {"flomo_pass", "Flomo 密码", g_settings.get("flomo_pass", "").empty() ? "" : "******"},
-        {"flomo_token", "Flomo Token", g_settings.get("flomo_token", "").empty() ? "未生成" : "已生成"},
-        {"personal_exp", "个人经历", g_settings.get("personal_exp", "").empty() ? "(未设置)" : "(已设置)"},
-        {"personal_hob", "个人爱好", g_settings.get("personal_hob", "").empty() ? "(未设置)" : "(已设置)"},
-        {"editor_orientation", "文字方向", editor_vertical() ? "竖排" : "横排"},
+         !g_wifi.powered() ? "已关闭" : (wst.connected ? ("已连接 " + wst.ssid) : "未连接"), SG_CONNECT},
+        // 账号相关
+        {"deepseek_key", "Deepseek Key", g_settings.get("deepseek_key", "").empty() ? "" : "******", SG_ACCOUNT},
+        {"polish_prompt", "润色提示词", g_settings.get("polish_prompt", "").empty() ? "(未设置)" : "(已设置)", SG_ACCOUNT},
+        {"flomo_email", "Flomo 邮箱", g_settings.get("flomo_email", ""), SG_ACCOUNT},
+        {"flomo_pass", "Flomo 密码", g_settings.get("flomo_pass", "").empty() ? "" : "******", SG_ACCOUNT},
+        {"flomo_token", "Flomo Token", g_settings.get("flomo_token", "").empty() ? "未生成" : "已生成", SG_ACCOUNT},
+        {"webdav_url", "WebDAV URL", g_settings.get("webdav_url", ""), SG_ACCOUNT},
+        {"webdav_user", "WebDAV 用户", g_settings.get("webdav_user", ""), SG_ACCOUNT},
+        {"webdav_pass", "WebDAV 密码", g_settings.get("webdav_pass", "").empty() ? "" : "******", SG_ACCOUNT},
+        {"webdav_dir", "远程目录",
+         g_settings.get("webdav_dir", "").empty() ? "(默认 journal)" : g_settings.get("webdav_dir", ""), SG_ACCOUNT},
+        // 个人信息
+        {"personal_exp", "个人经历", g_settings.get("personal_exp", "").empty() ? "(未设置)" : "(已设置)", SG_PERSONAL},
+        {"personal_hob", "个人爱好", g_settings.get("personal_hob", "").empty() ? "(未设置)" : "(已设置)", SG_PERSONAL},
+        // 软件更新
+        {"update_journal", "日记软件更新", std::string("当前 ") + PJOURNAL_VERSION, SG_UPDATE},
+        {"update_dict", "词典更新", std::string("当前 ") + PJOURNAL_DICT_VERSION, SG_UPDATE},
     };
     // 模板日记关闭时天气地区没有意义,整项隐藏
     if(journal_template_enabled()) {
         auto tpl = std::find_if(v.begin(), v.end(),
                                 [](const SetItem &it) { return it.key == "journal_template"; });
-        v.insert(tpl + 1, {"weather_city", "天气地区", g_settings.get("weather_city", "")});
+        v.insert(tpl + 1, {"weather_city", "天气地区", g_settings.get("weather_city", ""), SG_MODE});
     }
     // 机器上没有 rkwifi 控制口(开发机)就不显示电源开关,免得留一个按了没反应的项
     if(!g_wifi.power_control_available())
@@ -5216,23 +5632,13 @@ static std::vector<SetItem> settings_items() {
             if(it->key == "wifi_power") { v.erase(it); break; }
     // 机器上没有背光设备就没有这一项(x86 上跑时整项消失,不留一个按了没反应的死项)
     if(backlight_available())
-        v.insert(v.begin() + 1, {"backlight", "背光亮度", std::to_string(backlight_display_percent()) + "%"});
+        v.insert(v.begin() + 1, {"backlight", "背光亮度", std::to_string(backlight_display_percent()) + "%", SG_MODE});
     // 竖排专属两项只在竖排时出现,与 ESP32 版一致
     if(editor_vertical()) {
-        v.push_back({"vertical_ref_line", "竖排参考线", g_settings.vertical_reference_line() ? "开" : "关"});
+        v.push_back({"vertical_ref_line", "竖排参考线", g_settings.vertical_reference_line() ? "开" : "关", SG_EDITOR});
         if(g_settings.vertical_reference_line())
-            v.push_back({"vertical_ref_line_style", "参考线样式", vertical_style_label()});
+            v.push_back({"vertical_ref_line_style", "参考线样式", vertical_style_label(), SG_EDITOR});
     }
-    v.push_back({"editor_mode", "编辑模式", editor_mode_label()});
-    v.push_back({"dict", "词库管理",
-                 "固定 " + std::to_string(ime.userDictSize(IME::FIXED_DICT)) + " / 动态 " +
-                     std::to_string(ime.userDictSize(IME::DYNAMIC_DICT)) + " / 联想 " +
-                     std::to_string(ime.userDictSize(IME::PREDICT_DICT))});
-    v.push_back({"file_mgr", "文件管理",
-                 file_manager_server_running() ? ("运行中 :" + std::to_string(file_manager_server_get_port()))
-                                               : "已停止"});
-    v.push_back({"file_mgr_token", "文件管理密码", g_settings.get("file_mgr_token", "").empty() ? "" : "******"});
-    v.push_back({"reload", "重新加载", "应用输入法等更改"});
     return v;
 }
 
@@ -5242,20 +5648,28 @@ static void render_settings() {
     clear_root();
     label(g_root, "设置", 8, 8, 1008, 32);
     auto items = settings_items();
-    if(g_settings_sel >= (int)items.size()) g_settings_sel = (int)items.size() - 1;
+    auto rows = setting_rows(items);
+    if(g_settings_sel >= (int)rows.size()) g_settings_sel = (int)rows.size() - 1;
     if(g_settings_sel < 0) g_settings_sel = 0;
     int visible = 8;
     if(g_settings_sel < g_settings_scroll) g_settings_scroll = g_settings_sel;
     if(g_settings_sel >= g_settings_scroll + visible) g_settings_scroll = g_settings_sel - visible + 1;
     if(g_settings_scroll < 0) g_settings_scroll = 0;
-    for(int i = 0; i < visible && g_settings_scroll + i < (int)items.size(); ++i) {
+    if(g_settings_scroll > (int)rows.size() - visible)
+        g_settings_scroll = (int)rows.size() > visible ? (int)rows.size() - visible : 0;
+    for(int i = 0; i < visible && g_settings_scroll + i < (int)rows.size(); ++i) {
         int idx = g_settings_scroll + i;
+        const SetRow &row = rows[idx];
         lv_obj_t *r = box(g_root, 8, 54 + i * 64, 1008, 56, idx == g_settings_sel);
-        lv_obj_t *l = label(r, items[idx].label + ": " + items[idx].value, 6, 10, 988, 34);
+        std::string text = row.header
+                               ? std::string(g_setting_group_open[row.group] ? "▼ " : "+ ") +
+                                     setting_group_label(row.group)
+                               : items[row.item].label + ": " + items[row.item].value;
+        lv_obj_t *l = label(r, text, 6, 10, 988, 34);
         if(idx == g_settings_sel) lv_obj_set_style_text_color(l, g_theme.bg, 0);
     }
-    draw_status_bar("设置  " + std::to_string(g_settings_sel + 1) + "/" + std::to_string((int)items.size()) +
-                    "   Enter 选择");
+    draw_status_bar("设置  " + std::to_string(g_settings_sel + 1) + "/" + std::to_string((int)rows.size()) +
+                    "   Enter 展开/选择");
     if(g_setting_pick_active) render_setting_pick();
 }
 
@@ -6235,6 +6649,7 @@ static void render() {
     case Screen::Sync: render_sync(); break;
     case Screen::SettingText: render_setting_text(); break;
     case Screen::Settings: render_settings(); break;
+    case Screen::SoftwareUpdate: render_update(); break;
     case Screen::Wifi: render_wifi(); break;
     case Screen::Inspiration: render_inspiration(); break;
     case Screen::Dict: render_dict(); break;
@@ -6286,8 +6701,13 @@ static void handle_help(int key) {
 static void goto_screen(Screen s) {
     // 只有从「设置外面」进来才更新返回目标;设置自己的子界面退回来时保持不动
     if(s == Screen::Settings && g_screen != Screen::SettingText && g_screen != Screen::Wifi &&
-       g_screen != Screen::Dict && g_screen != Screen::FileMgr)
+       g_screen != Screen::Dict && g_screen != Screen::FileMgr &&
+       g_screen != Screen::SoftwareUpdate) {
         g_settings_return = g_screen;
+        for(int i = 0; i < SG_COUNT; ++i) g_setting_group_open[i] = false;
+        g_settings_sel = 0;
+        g_settings_scroll = 0;
+    }
     g_prev_screen = g_screen;
     // 离开浮墨屏时先让它收尾(关输入法、落盘、清屏),它自己清掉的是同一个 root。
     if(g_screen == Screen::Flomo && s != Screen::Flomo) flomo::leave();
@@ -7036,6 +7456,7 @@ static void settings_leave() {
 
 static void handle_settings(int key) {
     auto items = settings_items();
+    auto rows = setting_rows(items);
     if(g_setting_pick_active) {
         int total = (int)g_setting_pick_opts.size();
         if(key == 27 || key == 'q') {
@@ -7076,9 +7497,15 @@ static void handle_settings(int key) {
     if(key == KEY_DOWN || key == 'j') g_settings_sel++;
     if(key == KEY_UP || key == 'k') g_settings_sel--;
     if(g_settings_sel < 0) g_settings_sel = 0;
-    if(g_settings_sel >= (int)items.size()) g_settings_sel = (int)items.size() - 1;
+    if(g_settings_sel >= (int)rows.size()) g_settings_sel = rows.empty() ? 0 : (int)rows.size() - 1;
     if(key == '\n' || key == '\r' || key == KEY_RIGHT || key == KEY_LEFT) {
-        const SetItem &it = items[g_settings_sel];
+        const SetRow &row = rows[g_settings_sel];
+        if(row.header) {
+            g_setting_group_open[row.group] = !g_setting_group_open[row.group];
+            render();
+            return;
+        }
+        const SetItem &it = items[row.item];
         const std::string &k = it.key;
         if(k == "reload") { app_ui_request_reload(); return; }
         if(k == "wifi") {
@@ -7089,6 +7516,8 @@ static void handle_settings(int key) {
         }
         if(k == "dict") { goto_screen(Screen::Dict); return; }
         if(k == "file_mgr") { goto_screen(Screen::FileMgr); return; }
+        if(k == "update_journal") { update_open(UpdateKind::Journal); return; }
+        if(k == "update_dict") { update_open(UpdateKind::Dict); return; }
         if(k == "journal_dir") { open_setting_text("journal_dir", "保存位置"); return; }
         if(k == "weather_city") { open_setting_text("weather_city", "天气地区"); return; }
         if(k == "webdav_url") { open_setting_text("webdav_url", "WebDAV URL"); return; }
@@ -13680,6 +14109,7 @@ static void handle_key(int key) {
     case Screen::Outline: handle_outline(key); break;
     case Screen::Sync: handle_sync(key); break;
     case Screen::Settings: handle_settings(key); break;
+    case Screen::SoftwareUpdate: handle_update(key); break;
     case Screen::Wifi: handle_wifi(key); break;
     case Screen::Inspiration: handle_inspiration(key); break;
     case Screen::Dict: handle_dict(key); break;
@@ -13804,6 +14234,7 @@ extern "C" void app_ui_insert_utf8(const char *text) {
 
 void app_ui_create() {
     srand((unsigned)time(nullptr));
+    (void)app_ui_exe_path();
     apply_theme_values();
     journal_template_ensure_defaults();
     g_root = lv_screen_active();
@@ -13858,6 +14289,8 @@ void app_ui_tick() {
     // WiFi 管理页/电源开关的后台任务;放在浮层return之后,render 不会砸掉浮层。
     // 也要在浮墨/终端提前return之前跑:F11 电源浮窗在浮墨屏上也能开。
     wifi_poll();
+    // 软件更新的检查/下载进度/替换主程序;放在各屏提前 return 之前,更新中切走也照常完成。
+    update_poll();
     // 词典屏的后台装载也靠这里推进;不在词典屏时同样排空它的闭包队列,免得堆着。
     dictapp::tick();
     if(g_screen == Screen::DictApp) return;

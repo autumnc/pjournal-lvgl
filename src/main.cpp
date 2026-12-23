@@ -157,14 +157,10 @@ int main() {
     linux_console_restore();
     if(app_ui_reload_requested()) {
         // 原地换一份新进程:输入法、字体、主题这些只在启动时读的设置都能干净生效。
-        // 必须 exec 真实路径而不是 /proc/self/exe,否则内核会把 comm 改成 "exe",
-        // 部署脚本的 pkill -x pjournal-lvgl 就找不到进程了。
-        char exe[4096] = {};
-        ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-        if(n > 0) {
-            exe[n] = 0;
-            execl(exe, "pjournal-lvgl", (char *)nullptr);
-        }
+        // 用启动时缓存的真实路径 exec,不用 /proc/self/exe:更新替换后它可能变成
+        // "(deleted)",而且 exec 真实路径才能让 comm 保持 pjournal-lvgl。
+        const std::string &exe = app_ui_exe_path();
+        if(!exe.empty()) execl(exe.c_str(), "pjournal-lvgl", (char *)nullptr);
         _exit(1);
     }
     return 0;
