@@ -74,6 +74,12 @@ int Settings::line_spacing() const {
     if(n > 40) n = 40;
     return n;
 }
+int Settings::max_text_kb() const {
+    int n = atoi(get("max_text_kb", "1024").c_str());
+    if(n < 0) n = 0;
+    if(n > 65536) n = 65536;
+    return n;
+}
 bool Settings::markdown_render() const { return get("md_render", "1") != "0"; }
 bool Settings::version_history() const { return get("version_history", "1") != "0"; }
 bool Settings::first_line_indent() const { return get("first_line_indent", "0") == "1"; }

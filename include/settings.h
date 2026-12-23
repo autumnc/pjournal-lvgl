@@ -19,6 +19,7 @@ public:
     int ime_font_size() const;
     int ui_font_size() const;
     int line_spacing() const;
+    int max_text_kb() const;  // 0 = 不限制
     bool markdown_render() const;
     bool version_history() const;
     bool first_line_indent() const;

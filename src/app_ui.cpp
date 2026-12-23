@@ -134,8 +134,6 @@ static const ThemeDef k_themes[] = {
      0x8be9fd, 0xbd93f9, 0xe6c07b, 0x000000, 0x58a6ff, 0x9aa7b8, 0xf5a97f, 0xff79c6},
     {"light", "白底黑字", 0xffffff, 0x000000, 0x555555, 0x111111, 0x1f4e79,
      0x00695c, 0x6a1b9a, 0x455a64, 0xffffff, 0x1565c0, 0x5f6368, 0xb45309, 0xc2185b},
-    {"contrast", "高对比", 0x000000, 0xffffff, 0xc8c8c8, 0xffffff, 0xffffff,
-     0xffff00, 0x00ff88, 0xffea00, 0x000000, 0x00e5ff, 0xd0d0d0, 0xffab00, 0xff5e5e},
     {"sepia", "纸质 Sepia", 0xf4ecd8, 0x4a3f35, 0x9c8b70, 0x8a6b3f, 0x6b4a24,
      0x8a4b2a, 0x4f6b52, 0xd9c7a0, 0x3a2f25, 0x2f6b8a, 0x857154, 0xb0652a, 0xb03a48},
     {"solarized_dark", "Solarized 暗", 0x002b36, 0x839496, 0x586e75, 0x268bd2, 0x2aa198,
@@ -150,6 +148,28 @@ static const ThemeDef k_themes[] = {
      0xb48ead, 0xa3be8c, 0xebcb8b, 0x2e3440, 0x88c0d0, 0x8f9ab0, 0xd08770, 0xbf616a},
     {"dracula", "Dracula", 0x282a36, 0xf8f8f2, 0x6272a4, 0xbd93f9, 0xff79c6,
      0x8be9fd, 0x50fa7b, 0xf1fa8c, 0x282a36, 0x8be9fd, 0x9aa5ce, 0xffb86c, 0xff5555},
+    {"monokai", "Monokai", 0x272822, 0xf8f8f2, 0x75715e, 0xf92672, 0xa6e22e,
+     0x66d9ef, 0xfd971f, 0x3e3d32, 0xf8f8f2, 0x66d9ef, 0xae81ff, 0xfd971f, 0xf92672},
+    {"onedark", "One Dark", 0x282c34, 0xabb2bf, 0x6c7380, 0x61afef, 0x61afef,
+     0xc678dd, 0xe5c07b, 0x353b45, 0xd7dae0, 0x56b6c2, 0x8b929f, 0xe5c07b, 0xe06c75},
+    {"dark_plus", "Dark+", 0x1e1e1e, 0xd4d4d4, 0x858585, 0x569cd6, 0x569cd6,
+     0x4ec9b0, 0xdcdcaa, 0x2d2d2d, 0xd4d4d4, 0x4fc1ff, 0x9a9a9a, 0xce9178, 0xc586c0},
+    {"tokyo_night", "Tokyo Night", 0x1a1b26, 0xc0caf5, 0x6c7396, 0x7aa2f7, 0x7aa2f7,
+     0xbb9af7, 0x7dcfff, 0x292e42, 0xc0caf5, 0x2ac3de, 0x9aa5ce, 0xff9e64, 0xf7768e},
+    {"nightfox", "Nightfox", 0x192330, 0xcdcecf, 0x738091, 0x719cd6, 0x86abdc,
+     0x9d79d6, 0xdbc074, 0x29394f, 0xcdcecf, 0x719cd6, 0xaeafb0, 0xf4a261, 0xd67ad2},
+    {"dayfox", "Dayfox", 0xf6f2ee, 0x3d2b5a, 0x837a72, 0x2848a9, 0x4863b6,
+     0x6e33ce, 0xac5402, 0xd3c7bb, 0x3d2b5a, 0x2848a9, 0x643f61, 0x955f61, 0xa440b5},
+    {"dawnfox", "Dawnfox", 0xfaf4ed, 0x575279, 0x9893a5, 0x286983, 0x2d81a3,
+     0x907aa9, 0xea9d34, 0xebdfe4, 0x575279, 0x286983, 0x625c87, 0xd7827e, 0xd685af},
+    {"duskfox", "Duskfox", 0x232136, 0xe0def4, 0x817c9c, 0x569fba, 0x65b1cd,
+     0xc4a7e7, 0xf6c177, 0x373354, 0xe0def4, 0x569fba, 0xcdcbe0, 0xea9a97, 0xeb98c3},
+    {"nordfox", "Nordfox", 0x2e3440, 0xcdcecf, 0x60728a, 0x81a1c1, 0x8cafd2,
+     0xb48ead, 0xebcb8b, 0x444c5e, 0xcdcecf, 0x81a1c1, 0xabb1bb, 0xc9826b, 0xbf88bc},
+    {"terafox", "Terafox", 0x152528, 0xe6eaea, 0x6d7f8b, 0x5a93aa, 0x73a3b7,
+     0xad5c7c, 0xfda47f, 0x254147, 0xe6eaea, 0x5a93aa, 0xcbd9d8, 0xff8349, 0xcb7985},
+    {"carbonfox", "Carbonfox", 0x161616, 0xf2f4f8, 0x6e6f70, 0x78a9ff, 0x8cb6ff,
+     0xbe95ff, 0x08bdba, 0x343434, 0xf2f4f8, 0x78a9ff, 0xb8b9bc, 0x3ddbd9, 0xff7eb6},
 };
 
 static const ThemeDef *theme_def(const std::string &id) {
@@ -568,6 +588,7 @@ static lv_obj_t *g_setting_text = nullptr;
 static lv_obj_t *g_wifi_password = nullptr;
 static lv_obj_t *g_inspiration_text = nullptr;
 static lv_obj_t *g_ime_bar = nullptr;    // 候选框本体(容器)
+static lv_obj_t *g_ime_mode = nullptr;   // 编码行前的模式前缀([联]/[两]/[删])
 static lv_obj_t *g_ime_head = nullptr;   // 编码行
 static lv_obj_t *g_ime_rule = nullptr;   // 编码行与候选行之间的分隔线
 static lv_obj_t *g_ime_cands = nullptr;  // 候选行(横排一行;竖排一列)
@@ -721,6 +742,51 @@ static int g_viewer_scroll = 0;           // 阅读视图首行行号
 static void md_readonly_create(int x, int y, int w, int h);
 static void md_render_readonly(const std::string &text, int content_w, int line_space,
                                std::vector<int> *line_y_out);
+static void md_readonly_refresh_visible();
+
+// 只读视图的整篇几何缓存:行拆好、每行 y/高度算好;真正创建 label 只针对视口里
+// 看得见的行,滚动时按需重铺可见区,长文不会为每一行都建一个 LVGL 对象。
+struct RoGeom {
+    int y = 0;
+    int h = 0;
+};
+struct RoCache {
+    bool valid = false;
+    MdDoc doc;
+    std::vector<char> in_code;
+    std::vector<RoGeom> geom;
+    int content_w = 0;
+    int line_space = 0;
+    bool first_line_indent = false;
+    int total_h = 0;
+};
+static RoCache g_ro_cache;
+
+// Markdown 编辑器叠加层的行几何缓存。只编辑某一行时其余行的 md_build_line /
+// md_layout_line 可以直接命中,大文档每键少做大量折行与字形测量。
+struct MdGeomEntry {
+    size_t hash = 0;
+    int rows = 0;
+    bool rule = false;
+};
+struct MdGeomSig {
+    int max_w = -1;
+    int letter_space = -1;
+    int line_space = -1;
+    bool indent = false;
+    const lv_font_t *font = nullptr;
+    bool operator==(const MdGeomSig &o) const {
+        return max_w == o.max_w && letter_space == o.letter_space && line_space == o.line_space &&
+               indent == o.indent && font == o.font;
+    }
+};
+static std::vector<MdGeomEntry> g_md_geom_cache;
+static MdGeomSig g_md_geom_sig;
+
+static bool text_exceeds_limit(size_t bytes) {
+    size_t limit = (size_t)g_settings.max_text_kb() * 1024u;
+    return limit > 0 && bytes > limit;
+}
 
 // 竖排编辑器(文字方向 = 竖排)叠加层。和 Markdown 叠加层一样,lv_textarea
 // 依旧是唯一数据源,这一层只负责按「格」重排并自绘光标/选区/参考线。
@@ -753,6 +819,10 @@ static std::vector<lv_area_t> g_vt_deco_rects;  // 竖排下划线/删除线/着
 static size_t g_editor_clean_hash = 0;      // 上次保存/载入时正文的哈希
 static bool g_editor_exit_asking = false;   // 退出询问框是否显示
 static int g_editor_exit_target = 0;        // 0=主面板 1=大纲 2=快捷编辑(设置)
+static bool g_editor_blocked = false;       // 当前文件超过大文件上限,只显示提示不载入编辑
+static size_t g_editor_blocked_size = 0;
+// 竖排要按字符建格,超过这个大小就退回横排渲染,免得每键重排整篇格数据卡死。
+static constexpr size_t kVerticalVtMaxBytes = 256u * 1024u;
 static lv_obj_t *g_editor_exit_dlg = nullptr;
 static bool g_quit_asking = false;          // Ctrl+Q 退出 app 的确认框是否显示
 static lv_obj_t *g_quit_dlg = nullptr;
@@ -2596,6 +2666,7 @@ static void clear_root() {
     g_inspiration_text = nullptr;
     g_dict_text = nullptr;
     g_ime_bar = nullptr;
+    g_ime_mode = nullptr;
     g_ime_head = nullptr;
     g_ime_rule = nullptr;
     g_ime_cands = nullptr;
@@ -2664,6 +2735,16 @@ static void clear_root() {
     g_vt_prompt_txt.clear();
     g_vt_box_rects.clear();
     g_vt_deco_rects.clear();
+    // 离屏重建时把长文缓存和池容量真正还回去,别让大文档留下的缓冲常驻。
+    std::vector<std::string>().swap(g_vt_col_txt);
+    std::vector<std::string>().swap(g_vt_cell_txt);
+    std::vector<std::string>().swap(g_vt_prompt_txt);
+    std::vector<lv_area_t>().swap(g_vt_box_rects);
+    std::vector<lv_area_t>().swap(g_vt_deco_rects);
+    g_vt_data = VerticalData{};
+    g_vt_doc = MdDoc{};
+    g_ro_cache = RoCache{};
+    std::vector<int>().swap(g_viewer_line_y);
     g_ed_sel_anchor = -1;
     apply_root_style();
     base_style(g_root);
@@ -2726,9 +2807,10 @@ static int ime_measure_width(const char *text) {
 // 横排一页固定 5 个候选,和 fcitx5+rime 的策略一致(rime 的 menu/page_size);
 // 内置输入法和 yong 也按这个数分页,不再按像素宽度自己裁。
 static constexpr int kImeCandPerPage = 5;
-static constexpr int kImePad = 4;      // 框内边距,和 create_ime_bar 的 pad_all 一致
-static constexpr int kImeRuleGap = 2;  // 分隔线上下各留的空隙
+static constexpr int kImePad = 6;        // 框内边距,和 create_ime_bar 的 pad_all 一致
+static constexpr int kImeRuleGap = 3;    // 分隔线上下各留的空隙
 static constexpr int kImeRuleH = 1;
+static constexpr int kImeHeadGap = 6;    // 模式前缀与编码之间的空隙
 
 // 候选条行高跟着输入法字号走,字号调大也不会切掉下半截
 static int ime_line_h() {
@@ -2747,36 +2829,56 @@ static void create_ime_bar() {
     if(g_ime_bar) return;
     int h = ime_bar_h();
     g_ime_bar = box_raw(g_root, 8, chrome_bottom() - h, 120, h);
-    lv_obj_set_style_radius(g_ime_bar, 6, 0);
+    lv_obj_set_style_radius(g_ime_bar, 10, 0);
     lv_obj_set_style_pad_all(g_ime_bar, kImePad, 0);
+    // code_bg 在暗色主题里是亮黄色(配合黑色 code_fg),直接当候选框底色会让白字看不清;
+    // 改用 bg 混一点 fg,各主题下都保持和正文同级的高对比,又比纯底色亮一层。
+    lv_obj_set_style_bg_color(g_ime_bar, lv_color_mix(g_theme.fg, g_theme.bg, 24), 0);
+    lv_obj_set_style_border_color(g_ime_bar, g_theme.muted, 0);
+    lv_obj_set_style_border_opa(g_ime_bar, LV_OPA_60, 0);
+    lv_obj_set_style_shadow_width(g_ime_bar, 10, 0);
+    lv_obj_set_style_shadow_color(g_ime_bar, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_shadow_opa(g_ime_bar, LV_OPA_50, 0);
+    lv_obj_set_style_shadow_ofs_y(g_ime_bar, 2, 0);
 
+    g_ime_mode = lv_label_create(g_ime_bar);
     g_ime_head = lv_label_create(g_ime_bar);
     g_ime_cands = lv_label_create(g_ime_bar);
-    for(lv_obj_t *l : {g_ime_head, g_ime_cands}) {
+    for(lv_obj_t *l : {g_ime_mode, g_ime_head, g_ime_cands}) {
         lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_color(l, g_theme.fg, 0);
         lv_obj_set_style_text_font(l, ime_font(), 0);
         lv_obj_set_style_text_letter_space(l, 0, 0);
         lv_obj_set_style_text_line_space(l, 0, 0);
         lv_obj_set_style_pad_all(l, 0, 0);
         lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
     }
+    lv_obj_set_style_text_color(g_ime_mode, g_theme.muted, 0);
+    lv_obj_set_style_text_color(g_ime_head, g_theme.accent, 0);
+    lv_obj_set_style_text_color(g_ime_cands, g_theme.fg, 0);
 
     g_ime_rule = lv_obj_create(g_ime_bar);
     lv_obj_set_style_radius(g_ime_rule, 0, 0);
     lv_obj_set_style_border_width(g_ime_rule, 0, 0);
     lv_obj_set_style_pad_all(g_ime_rule, 0, 0);
-    lv_obj_set_style_bg_color(g_ime_rule, g_theme.fg, 0);
-    lv_obj_set_style_bg_opa(g_ime_rule, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(g_ime_rule, g_theme.muted, 0);
+    lv_obj_set_style_bg_opa(g_ime_rule, LV_OPA_50, 0);
     lv_obj_remove_flag(g_ime_rule, LV_OBJ_FLAG_SCROLLABLE);
 }
 
 // 三块的摆放:编码行贴顶、分隔线接着、候选块占下面 cand_h 像素。坐标相对框的内容区
-// (内边距之内),所以从 0 起。
-static void ime_bar_place(int content_w, int cand_h, int cand_line_space) {
+// (内边距之内),所以从 0 起。mode_w 是模式前缀实际占的宽度,为 0 时前缀藏起来。
+static void ime_bar_place(int content_w, int cand_h, int cand_line_space, int mode_w) {
     int lh = ime_line_h();
-    lv_obj_set_pos(g_ime_head, 0, 0);
-    lv_obj_set_size(g_ime_head, content_w, lh);
+    if(mode_w > 0) {
+        lv_obj_clear_flag(g_ime_mode, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_pos(g_ime_mode, 0, 0);
+        lv_obj_set_size(g_ime_mode, mode_w, lh);
+    } else {
+        lv_obj_add_flag(g_ime_mode, LV_OBJ_FLAG_HIDDEN);
+    }
+    int head_x = mode_w > 0 ? mode_w + kImeHeadGap : 0;
+    lv_obj_set_pos(g_ime_head, head_x, 0);
+    lv_obj_set_size(g_ime_head, content_w > head_x ? content_w - head_x : 0, lh);
     int ry = lh + kImeRuleGap;
     lv_obj_set_pos(g_ime_rule, 0, ry);
     lv_obj_set_size(g_ime_rule, content_w, kImeRuleH);
@@ -2905,7 +3007,6 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
 
     std::string head = g_linux_ime.composition();
     std::string mode = g_linux_ime.mode_label();   // [删]/[联]/[两]
-    if(!mode.empty()) head = head.empty() ? mode : mode + " " + head;
     const auto &c = g_linux_ime.candidates();
     int hi = g_linux_ime.highlight_index();
     // 字母选字待选时序号画成 q./w./e. …(只认前 9 条,画什么就得按什么)
@@ -2920,7 +3021,9 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
         s += part;
     }
 
-    int head_w = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
+    int mode_w = f ? (int)lv_text_get_width(mode.c_str(), (uint32_t)mode.size(), f, 0) : 0;
+    int comp_w = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
+    int head_w = mode_w + (mode_w > 0 && comp_w > 0 ? kImeHeadGap : 0) + comp_w;
     int cand_w = f ? (int)lv_text_get_width(s.c_str(), (uint32_t)s.size(), f, 0) : 0;
     int box_w = (head_w > cand_w ? head_w : cand_w) + kImePad * 2 + 2;  // 2 = 左右边框
     if(box_w < 120) box_w = 120;
@@ -2930,9 +3033,10 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
     if(x + box_w > right_edge) x = right_edge - box_w;   // 往左挪,别顶出屏幕
     if(x < 8) x = 8;
 
+    lv_label_set_text(g_ime_mode, mode.c_str());
     lv_label_set_text(g_ime_head, head.c_str());
     lv_label_set_text(g_ime_cands, s.c_str());
-    ime_bar_place(box_w - kImePad * 2 - 2, ime_line_h(), 0);
+    ime_bar_place(box_w - kImePad * 2 - 2, ime_line_h(), 0, mode_w);
     lv_obj_set_pos(g_ime_bar, x, y);
     lv_obj_set_size(g_ime_bar, box_w, ime_bar_h());
 }
@@ -2958,12 +3062,13 @@ static void ime_bar_layout_vertical() {
 
     std::string head = g_linux_ime.composition();
     std::string mode = g_linux_ime.mode_label();   // [删]/[联]/[两]
-    if(!mode.empty()) head = head.empty() ? mode : mode + " " + head;
     const auto &c = g_linux_ime.candidates();
     int hi = g_linux_ime.highlight_index();
     bool letter_sel = g_linux_ime.letter_select_armed();
     std::string sel_keys = letter_sel ? g_linux_ime.letter_sel_keys() : std::string();
-    int wmax = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
+    int mode_w = f ? (int)lv_text_get_width(mode.c_str(), (uint32_t)mode.size(), f, 0) : 0;
+    int comp_w = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
+    int wmax = mode_w + (mode_w > 0 && comp_w > 0 ? kImeHeadGap : 0) + comp_w;
     std::string s;
     for(size_t i = 0; i < c.size(); ++i) {
         std::string part = (letter_sel && i < sel_keys.size()) ? std::string(1, sel_keys[i]) + "." + c[i]
@@ -2993,9 +3098,10 @@ static void ime_bar_layout_vertical() {
     if(y + full_h > chrome_bottom()) y = chrome_bottom() - full_h;
     if(y < 8) y = 8;
 
+    lv_label_set_text(g_ime_mode, mode.c_str());
     lv_label_set_text(g_ime_head, head.c_str());
     lv_label_set_text(g_ime_cands, s.c_str());
-    ime_bar_place(box_w - kImePad * 2 - 2, rows * row_h, row_h - lh);
+    ime_bar_place(box_w - kImePad * 2 - 2, rows * row_h, row_h - lh, mode_w);
     lv_obj_set_pos(g_ime_bar, x, y);
     lv_obj_set_size(g_ime_bar, box_w, box_h);
 }
@@ -3497,6 +3603,13 @@ static void render_editor() {
         initial = g_template_content;
         template_initialized = true;
     }
+    const size_t loaded_size = initial.size();
+    g_editor_blocked = text_exceeds_limit(loaded_size);
+    g_editor_blocked_size = g_editor_blocked ? loaded_size : 0;
+    if(g_editor_blocked) {
+        initial.clear();
+        template_initialized = false;
+    }
     if(!initial.empty()) lv_textarea_set_text(g_editor, initial.c_str());
     if(template_initialized) {
         // 模板第一行通常是标题位,光标直接落在行末方便接着写
@@ -3506,7 +3619,14 @@ static void render_editor() {
     }
     lv_obj_add_state(g_editor, LV_STATE_FOCUSED);
     lv_group_focus_obj(g_editor);
-    if(editor_vertical()) {
+    if(g_editor_blocked) {
+        std::string msg = "文件过大，无法打开编辑\n大小 " +
+                          std::to_string((g_editor_blocked_size + 1023) / 1024) + " KB，上限 " +
+                          std::to_string(g_settings.max_text_kb()) + " KB\n可在 设置 → 大文件上限 调整\nEsc 返回";
+        lv_obj_t *lbl = label_raw(g_root, msg, 40, editor_y + editor_h / 2 - 90, 944, 180);
+        lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(lbl, g_theme.muted, 0);
+    } else if(editor_vertical() && loaded_size <= kVerticalVtMaxBytes) {
         lv_obj_update_layout(g_editor);
         editor_vt_create(8, editor_y, 1008, editor_h);
         editor_vt_refresh();
@@ -3522,8 +3642,14 @@ static void render_editor() {
     g_ed_text_dirty = false;
     create_ime_bar();
     update_ime_bar();
-    draw_status_bar(!g_recovery_meta.empty() ? ("已恢复草稿  " + editor_status_text()) : editor_status_text(),
-                    false, editor_right_text());
+    if(g_editor_blocked) {
+        draw_status_bar("文件过大  Esc返回");
+    } else {
+        draw_status_bar(!g_recovery_meta.empty() ? ("已恢复草稿  " + editor_status_text()) : editor_status_text(),
+                        false, editor_right_text());
+        if(editor_vertical() && loaded_size > kVerticalVtMaxBytes)
+            set_status("竖排正文过大，已切换为横排");
+    }
     draw_file_panel();
     // 候选条建好之后状态栏等兄弟节点又压了上来,这里趁本帧整屏重绘把它提回最上层。
     // 留到首次组字才 move 的话,lv_obj_move_to_index() 会把父对象(整屏)标脏,
@@ -3578,12 +3704,12 @@ static std::string editor_ime_context_text() {
     if(!g_editor) return std::string();
     const char *t = lv_textarea_get_text(g_editor);
     if(!t) return std::string();
-    std::string all(t);
+    size_t len = strlen(t);
     size_t end = (size_t)editor_caret_byte();
-    if(end > all.size()) end = all.size();
+    if(end > len) end = len;
     size_t start = end > 640 ? end - 640 : 0;
-    while(start < end && ((unsigned char)all[start] & 0xC0) == 0x80) ++start;
-    return all.substr(start, end - start);
+    while(start < end && ((unsigned char)t[start] & 0xC0) == 0x80) ++start;
+    return std::string(t + start, end - start);
 }
 
 // 词或正文变了就重算;匹配表失效后 g_search_cur 归 -1,由下一步按光标重新落点。
@@ -3856,15 +3982,35 @@ static void render_browser() {
     if(g_browser.searchOpen) update_ime_bar();
 }
 
+static void draw_too_large_note(size_t size, const char *hint) {
+    std::string msg = "文件过大，无法预览\n大小 " +
+                      std::to_string((size + 1023) / 1024) + " KB，上限 " +
+                      std::to_string(g_settings.max_text_kb()) + " KB\n" +
+                      "可在 设置 → 大文件上限 调整\n" + hint;
+    int y = ui_px(48) + (chrome_bottom() - ui_px(48)) / 2 - 90;
+    lv_obj_t *lbl = label_raw(g_root, msg, 40, y, 944, 180);
+    lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(lbl, g_theme.muted, 0);
+}
+
 static void render_viewer() {
     clear_root();
     label(g_root, g_view_file, 8, 8, 1008, 32);
+    std::string text = g_journal.read_entry(g_view_file);
+    if(text_exceeds_limit(text.size())) {
+        draw_too_large_note(text.size(), "q 返回");
+        draw_status_bar("文件过大  q返回");
+        return;
+    }
     md_readonly_create(8, ui_px(48), 1008, chrome_bottom() - ui_px(48));
-    md_render_readonly(g_journal.read_entry(g_view_file), 1008, g_settings.line_spacing(), &g_viewer_line_y);
+    md_render_readonly(text, 1008, g_settings.line_spacing(), &g_viewer_line_y);
     if(g_viewer_scroll >= (int)g_viewer_line_y.size()) g_viewer_scroll = (int)g_viewer_line_y.size() - 1;
     if(g_viewer_scroll < 0) g_viewer_scroll = 0;
-    if(!g_viewer_line_y.empty())
+    if(!g_viewer_line_y.empty()) {
         lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[g_viewer_scroll], LV_ANIM_OFF);
+        lv_obj_update_layout(g_ro_view);
+        md_readonly_refresh_visible();
+    }
     draw_status_bar("阅读");
 }
 
@@ -3876,7 +4022,11 @@ static void viewer_scroll_by(int delta) {
     if(n <= 0) g_viewer_scroll = 0;
     else if(g_viewer_scroll >= n) g_viewer_scroll = n - 1;
     else if(g_viewer_scroll < 0) g_viewer_scroll = 0;
-    if(g_ro_view && n > 0) lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[g_viewer_scroll], LV_ANIM_OFF);
+    if(g_ro_view && n > 0) {
+        lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[g_viewer_scroll], LV_ANIM_OFF);
+        lv_obj_update_layout(g_ro_view);
+        md_readonly_refresh_visible();
+    }
 }
 
 static void draw_confirm_overlay(const std::string &title, const std::string &action) {
@@ -3894,15 +4044,23 @@ static void render_history() {
     if(g_history_preview && !g_history_versions.empty()) {
         const auto &v = g_history_versions[g_history_sel];
         label(g_root, "历史 " + history_filename_label(v.filename), 8, 8, 1008, 32);
-        md_readonly_create(8, ui_px(48), 1008, chrome_bottom() - ui_px(48));
-        md_render_readonly(g_journal.read_history_version(g_history_file, v.filename), 1008,
-                           g_settings.line_spacing(), &g_viewer_line_y);
-        int idx = g_history_preview_scroll;
-        if(idx >= (int)g_viewer_line_y.size()) idx = (int)g_viewer_line_y.size() - 1;
-        if(idx < 0) idx = 0;
-        if(!g_viewer_line_y.empty())
-            lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[idx], LV_ANIM_OFF);
-        draw_status_bar("历史预览");
+        std::string text = g_journal.read_history_version(g_history_file, v.filename);
+        if(text_exceeds_limit(text.size())) {
+            draw_too_large_note(text.size(), "q 返回");
+            draw_status_bar("历史预览 文件过大");
+        } else {
+            md_readonly_create(8, ui_px(48), 1008, chrome_bottom() - ui_px(48));
+            md_render_readonly(text, 1008, g_settings.line_spacing(), &g_viewer_line_y);
+            int idx = g_history_preview_scroll;
+            if(idx >= (int)g_viewer_line_y.size()) idx = (int)g_viewer_line_y.size() - 1;
+            if(idx < 0) idx = 0;
+            if(!g_viewer_line_y.empty()) {
+                lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[idx], LV_ANIM_OFF);
+                lv_obj_update_layout(g_ro_view);
+                md_readonly_refresh_visible();
+            }
+            draw_status_bar("历史预览");
+        }
     } else {
         label(g_root, "历史版本  " + g_history_file, 8, 8, 1008, 32);
         int total = (int)g_history_versions.size();
@@ -5119,6 +5277,7 @@ static std::string setting_current_value(const std::string &k) {
     if(k == "ime_font_size") return std::to_string(g_settings.ime_font_size());
     if(k == "ui_font_size") return std::to_string(g_settings.ui_font_size());
     if(k == "line_spacing") return std::to_string(g_settings.line_spacing());
+    if(k == "max_text_kb") return std::to_string(g_settings.max_text_kb());
     if(k == "font_file") return g_settings.font_file().empty() ? g_fonts.default_font_path() : g_settings.font_file();
     if(k == "font_bold_file") return g_settings.font_bold_file();
     if(k == "font_italic_file") return g_settings.font_italic_file();
@@ -5574,6 +5733,8 @@ static std::vector<SetItem> settings_items() {
         {"font_italic_file", "斜体字体",
          g_settings.font_italic_file().empty() ? "(伪斜体)" : g_settings.font_italic_file(), SG_EDITOR},
         {"line_spacing", "行距", setting_option_label("line_spacing", std::to_string(g_settings.line_spacing())), SG_EDITOR},
+        {"max_text_kb", "大文件上限",
+         g_settings.max_text_kb() == 0 ? "不限" : (std::to_string(g_settings.max_text_kb()) + " KB"), SG_EDITOR},
         {"md_render", "Markdown渲染", g_settings.markdown_render() ? "开" : "关", SG_EDITOR},
         {"first_line_indent", "首行缩进", g_settings.first_line_indent() ? "开" : "关", SG_EDITOR},
         {"auto_save", "自动保存", g_settings.auto_save() ? "开" : "关", SG_EDITOR},
@@ -5711,14 +5872,17 @@ static void render_setting_text() {
     base_style(g_setting_text);
     lv_textarea_set_one_line(g_setting_text, !multiline);
     lv_textarea_set_cursor_click_pos(g_setting_text, true);
-    std::string value = g_setting_key == "journal_dir" ? g_settings.journal_dir() : g_settings.get(g_setting_key, "");
+    std::string value = g_setting_key == "journal_dir" ? g_settings.journal_dir()
+                        : g_setting_key == "max_text_kb" ? std::to_string(g_settings.max_text_kb())
+                                                         : g_settings.get(g_setting_key, "");
     lv_textarea_set_text(g_setting_text, value.c_str());
     lv_obj_add_state(g_setting_text, LV_STATE_FOCUSED);
     lv_group_focus_obj(g_setting_text);
     create_ime_bar();
     update_ime_bar();
     std::string hint = g_setting_key == "journal_dir" ? "输入完整路径。保存位置会立即用于新的日记列表、保存和历史版本。"
-                                                       : "输入内容后按 Enter/Ctrl+S 保存，Esc 取消。";
+                       : g_setting_key == "max_text_kb" ? "单位 KB（0 表示不限制）。超过上限的文件无法在编辑器中打开。"
+                                                         : "输入内容后按 Enter/Ctrl+S 保存，Esc 取消。";
     label(g_root, hint, 8, multiline ? 392 : 156, 1008, 34);
     draw_status_bar("Enter/Ctrl+S保存  Esc取消");
 }
@@ -6383,7 +6547,7 @@ static const HelpLine k_help_sync[] = {
     {kHelpKey, "Enter", "进入 / 切换选项"},
     {kHelpKey, "Esc", "返回"},
     {kHelpBody, nullptr,
-     "外观：主题（10 套配色）、界面字号、文字编辑字号、输入法字号、正文字体和粗 / 斜体字体。"},
+     "外观：主题（20 套配色）、界面字号、文字编辑字号、输入法字号、正文字体和粗 / 斜体字体。"},
     {kHelpBody, nullptr,
      "写作：工作模式、主页视图、保存位置、模板日记、天气地区、Markdown 渲染、首行缩进、行距、"
      "历史版本、自动保存、恢复草稿、文字方向、编辑模式。"},
@@ -6393,8 +6557,9 @@ static const HelpLine k_help_sync[] = {
      "设备：背光亮度、WiFi 开关与管理、输入法与模糊音、词库管理、文件管理密码、重新加载。"},
     {kHelpSection, nullptr, "主题"},
     {kHelpBody, nullptr,
-     "界面和 Markdown 渲染都跟随主题：黑底白字、白底黑字、高对比、纸质 Sepia、"
-     "Solarized 暗 / 亮、Gruvbox 暗 / 亮、Nord、Dracula。"},
+     "界面和 Markdown 渲染都跟随主题：黑底白字、白底黑字、纸质 Sepia、"
+     "Solarized 暗 / 亮、Gruvbox 暗 / 亮、Nord、Dracula、Monokai、One Dark、Dark+、Tokyo Night、"
+     "Nightfox、Dayfox、Dawnfox、Duskfox、Nordfox、Terafox、Carbonfox。"},
     {kHelpSection, nullptr, "WiFi"},
     {kHelpKey, "Tab", "扫描网络 / 已保存网络"},
     {kHelpKey, "r", "刷新"},
@@ -6734,6 +6899,18 @@ static void goto_screen(Screen s) {
         back_from_outline_file = !g_ol.editPath.empty();
         g_ol.editPath.clear();
         ++g_prompt_gen;
+        // 离开编辑器就把撤销栈和整篇排版缓存真正释放掉。
+        g_undo_stack.clear();
+        g_redo_stack.clear();
+        std::vector<std::string>().swap(g_undo_stack);
+        std::vector<std::string>().swap(g_redo_stack);
+        g_vt_data = VerticalData{};
+        g_vt_doc = MdDoc{};
+        g_md_geom_cache.clear();
+        std::vector<MdGeomEntry>().swap(g_md_geom_cache);
+        g_md_geom_sig = MdGeomSig{};
+        g_editor_blocked = false;
+        g_editor_blocked_size = 0;
     }
     g_screen = s;
     if(s != Screen::Settings) g_setting_pick_active = false;
@@ -6755,7 +6932,11 @@ static void goto_screen(Screen s) {
         g_next_recovery_ms = 0;
         g_undo_stack.clear();
         g_redo_stack.clear();
+        std::vector<std::string>().swap(g_undo_stack);
+        std::vector<std::string>().swap(g_redo_stack);
         g_md_folded.clear();
+        g_md_geom_cache.clear();
+        g_md_geom_sig = MdGeomSig{};
     }
     if(s == Screen::Gtd) {
         gtd_load();
@@ -6823,7 +7004,7 @@ static void goto_screen(Screen s) {
 }
 
 static void save_editor_text() {
-    if(!g_editor) return;
+    if(!g_editor || g_editor_blocked) return;
     std::string body = lv_textarea_get_text(g_editor);
     if(body.empty()) {
         if(!g_file_edit_path.empty()) {
@@ -6890,7 +7071,7 @@ static void save_editor_text() {
 }
 
 static bool save_editor_text_for_history() {
-    if(!g_editor) return false;
+    if(!g_editor || g_editor_blocked) return false;
     std::string body = lv_textarea_get_text(g_editor);
     if(body.empty()) return false;
     if(!utf8_valid(body)) return false;
@@ -7414,12 +7595,24 @@ static void handle_history(int key) {
             render();
             return;
         }
-        if(key == KEY_DOWN || key == 'j' || key == KEY_PAGE_DOWN) g_history_preview_scroll += key == KEY_PAGE_DOWN ? 10 : 1;
-        if(key == KEY_UP || key == 'k' || key == KEY_PAGE_UP) g_history_preview_scroll -= key == KEY_PAGE_UP ? 10 : 1;
-        if(g_history_preview_scroll < 0) g_history_preview_scroll = 0;
-        if(key == 'r' || key == 'R') g_history_confirm_restore = true;
-        if(key == 'd' || key == 'D') g_history_confirm_delete = true;
-        render();
+        if(key == KEY_DOWN || key == 'j' || key == KEY_PAGE_DOWN || key == KEY_UP || key == 'k' ||
+           key == KEY_PAGE_UP) {
+            int n = (int)g_viewer_line_y.size();
+            if(key == KEY_DOWN || key == 'j') g_history_preview_scroll += 1;
+            else if(key == KEY_PAGE_DOWN) g_history_preview_scroll += 10;
+            else if(key == KEY_UP || key == 'k') g_history_preview_scroll -= 1;
+            else if(key == KEY_PAGE_UP) g_history_preview_scroll -= 10;
+            if(g_history_preview_scroll < 0) g_history_preview_scroll = 0;
+            if(n > 0 && g_history_preview_scroll >= n) g_history_preview_scroll = n - 1;
+            if(n > 0 && g_ro_view) {
+                lv_obj_scroll_to_y(g_ro_view, g_viewer_line_y[g_history_preview_scroll], LV_ANIM_OFF);
+                lv_obj_update_layout(g_ro_view);
+                md_readonly_refresh_visible();
+            }
+            return;
+        }
+        if(key == 'r' || key == 'R') { g_history_confirm_restore = true; render(); }
+        else if(key == 'd' || key == 'D') { g_history_confirm_delete = true; render(); }
         return;
     }
 
@@ -7545,6 +7738,7 @@ static void handle_settings(int key) {
         if(k == "personal_exp") { open_setting_text("personal_exp", "个人经历"); return; }
         if(k == "personal_hob") { open_setting_text("personal_hob", "个人爱好"); return; }
         if(k == "file_mgr_token") { open_setting_text("file_mgr_token", "文件管理密码"); return; }
+        if(k == "max_text_kb") { open_setting_text("max_text_kb", "大文件上限(KB)"); return; }
         open_setting_pick(it);
         return;
     }
@@ -7569,6 +7763,17 @@ static void handle_setting_text(int key) {
     }
     if(key == '\n' || key == '\r' || key == 0x13) {
         std::string value = g_setting_text ? lv_textarea_get_text(g_setting_text) : "";
+        if(g_setting_key == "max_text_kb") {
+            bool digits = !value.empty() && value.size() <= 6;
+            for(char c : value)
+                if(c < '0' || c > '9') { digits = false; break; }
+            long n = digits ? strtol(value.c_str(), nullptr, 10) : -1;
+            if(!digits || n < 0 || n > 65536) {
+                set_status("请输入 0-65536 的整数");
+                return;
+            }
+            value = std::to_string(n);
+        }
         if(g_setting_key == "journal_dir") {
             if(value.empty() || value[0] != '/') {
                 set_status("请输入绝对路径");
@@ -9585,12 +9790,31 @@ static void handle_filemgr(int key) {
     render();
 }
 
+// 撤销栈的每个快照都是整篇正文的副本。按条数和总字节双上限约束,全文很长时
+// 自远古的快照先丢,免得 50 份整篇副本把设备内存吃光。
+static constexpr size_t kUndoMaxCount = 50;
+static constexpr size_t kUndoMaxBytes = 8u * 1024u * 1024u;
+
+static size_t undo_stack_bytes(const std::vector<std::string> &st) {
+    size_t total = 0;
+    for(const std::string &s : st) total += s.size();
+    return total;
+}
+
+static void undo_stack_trim(std::vector<std::string> &st) {
+    size_t bytes = undo_stack_bytes(st);
+    while(!st.empty() && (st.size() > kUndoMaxCount || bytes > kUndoMaxBytes)) {
+        bytes -= st.front().size();
+        st.erase(st.begin());
+    }
+}
+
 static void editor_record_undo() {
     if(!g_editor) return;
     std::string cur = lv_textarea_get_text(g_editor);
     if(!g_undo_stack.empty() && g_undo_stack.back() == cur) return;
     g_undo_stack.push_back(cur);
-    if(g_undo_stack.size() > 50) g_undo_stack.erase(g_undo_stack.begin());
+    undo_stack_trim(g_undo_stack);
     g_redo_stack.clear();
 }
 
@@ -9598,6 +9822,7 @@ static bool editor_undo() {
     if(!g_editor || g_undo_stack.empty()) return false;
     std::string cur = lv_textarea_get_text(g_editor);
     g_redo_stack.push_back(cur);
+    undo_stack_trim(g_redo_stack);
     std::string prev = g_undo_stack.back();
     g_undo_stack.pop_back();
     g_ed_sel_anchor = -1;
@@ -9610,6 +9835,7 @@ static bool editor_redo() {
     if(!g_editor || g_redo_stack.empty()) return false;
     std::string cur = lv_textarea_get_text(g_editor);
     g_undo_stack.push_back(cur);
+    undo_stack_trim(g_undo_stack);
     std::string next = g_redo_stack.back();
     g_redo_stack.pop_back();
     g_ed_sel_anchor = -1;
@@ -10053,47 +10279,153 @@ static void editor_md_refresh() {
         g_md_folded.erase(victim);
     }
 
-    int lbi = 0, rbi = 0, y = 0;
-    int caret_x = -1, caret_y = -1;
-    for(size_t i = 0; i < nlines; ++i) {
-        if(hidden[i]) continue;
-        MdRender d = md_build_line(lines[i], in_code[i] != 0, ((int)i == ml.caret_line) ? ml.caret_rel : -1);
+    MdGeomSig sig{g_md_max_w, letter_space, line_space, g_settings.first_line_indent(), font};
+    if(!(sig == g_md_geom_sig)) {
+        g_md_geom_cache.clear();
+        g_md_geom_sig = sig;
+    }
 
-        if(d.rule) {
-            lv_obj_t *o = md_rule_in(g_md_rules, g_md_content, rbi++);
-            obj_show(o);
-            lv_obj_set_pos(o, 0, y + letter_h / 2 - 1);
-            lv_obj_set_size(o, g_md_max_w, 2);
-            y += line_h;
-            continue;
-        }
-
-        std::string disp = d.text;
+    auto build_line_geom = [&](size_t i, const MdRender &d, int &indent_bytes, std::string &disp,
+                               std::vector<MdRun> &druns) {
+        disp = d.text;
         if(d.heading) disp += g_md_folded.count((int)i) ? "  [+]" : "  [-]";
-        // 首行缩进:纯段落行首补两个全角空格(标题/列表/引用/代码/分隔线除外)。
-        // 光标停在空行上时也补上,否则光标会落在行首,一打字才跳到缩进位置。
         const bool caret_blank_line = ((int)i == ml.caret_line) && disp.empty();
-        int indent_bytes = 0;
+        indent_bytes = 0;
         if(g_settings.first_line_indent() && !d.heading && !d.rule && !d.muted &&
            d.prefix_bytes == 0 && in_code[i] == 0 && (!disp.empty() || caret_blank_line)) {
             disp = "\xe3\x80\x80\xe3\x80\x80" + disp;
             indent_bytes = 6;
         }
-
-        // 行内样式片段跟着 disp 平移(缩进 6 字节);标题的折叠标志也跟着整行加粗
-        std::vector<MdRun> druns = d.runs;
+        druns = d.runs;
         for(MdRun &r : druns) {
             r.lo += indent_bytes;
             r.hi += indent_bytes;
         }
         if(d.heading && !druns.empty()) druns.back().hi = (int)disp.size();
+    };
 
-        std::vector<MdPiece> pieces;
-        md_layout_line(disp, druns, letter_space, g_md_max_w, pieces);
+    // 第一遍只算每行几何(y/高度)与光标位置;行几何按内容哈希缓存,只编辑一行时
+    // 其余行直接命中。真正创建 LVGL label 放到第二遍,而且只做视口内的行。
+    std::vector<MdPiece> pieces;
+    std::vector<int> line_y(nlines, -1), line_hs(nlines, 0);
+    int y = 0;
+    int caret_x = -1, caret_y = -1;
+    for(size_t i = 0; i < nlines; ++i) {
+        if(hidden[i]) continue;
+        bool is_caret = ((int)i == ml.caret_line);
+        bool rule = false;
         int rows = 1;
-        for(const MdPiece &q : pieces)
-            if(q.row + 1 > rows) rows = q.row + 1;
-        int h = rows * line_h + md_para_extra(lines, i, in_code, line_h);
+        if(!is_caret) {
+            size_t h = fnv1a_init();
+            h = fnv1a_append(h, lines[i].data(), lines[i].size());
+            char flags = (char)((in_code[i] ? 1 : 0) | (g_md_folded.count((int)i) ? 2 : 0));
+            h = fnv1a_append(h, &flags, 1);
+            if(i < g_md_geom_cache.size() && g_md_geom_cache[i].hash == h) {
+                rule = g_md_geom_cache[i].rule;
+                rows = g_md_geom_cache[i].rows;
+            } else {
+                MdRender d = md_build_line(lines[i], in_code[i] != 0, -1);
+                rule = d.rule;
+                if(!rule) {
+                    int ib = 0;
+                    std::string disp;
+                    std::vector<MdRun> druns;
+                    build_line_geom(i, d, ib, disp, druns);
+                    md_layout_line(disp, druns, letter_space, g_md_max_w, pieces);
+                    rows = 1;
+                    for(const MdPiece &q : pieces)
+                        if(q.row + 1 > rows) rows = q.row + 1;
+                } else {
+                    rows = 0;
+                }
+                if(g_md_geom_cache.size() <= i) g_md_geom_cache.resize(i + 1);
+                g_md_geom_cache[i] = MdGeomEntry{h, rows, rule};
+            }
+        } else {
+            MdRender d = md_build_line(lines[i], in_code[i] != 0, ml.caret_rel);
+            rule = d.rule;
+            if(!rule) {
+                int ib = 0;
+                std::string disp;
+                std::vector<MdRun> druns;
+                build_line_geom(i, d, ib, disp, druns);
+                md_layout_line(disp, druns, letter_space, g_md_max_w, pieces);
+                rows = 1;
+                for(const MdPiece &q : pieces)
+                    if(q.row + 1 > rows) rows = q.row + 1;
+                md_caret_from_pieces(disp, pieces, md_display_offset(d, ml.caret_rel) + ib, letter_space,
+                                     line_h, caret_x, caret_y);
+                caret_y += y;
+            }
+        }
+        int h = rule ? line_h : rows * line_h + md_para_extra(lines, i, in_code, line_h);
+        line_y[i] = y;
+        line_hs[i] = h;
+        if(is_caret && !rule && editor_focus() && !g_search_panel) {
+            g_md_focus_band = {0, y, g_md_max_w - 1, y + h - 1};
+            g_md_focus_band_on = true;
+        }
+        y += h;
+    }
+    if(g_md_geom_cache.size() > nlines) g_md_geom_cache.resize(nlines);
+
+    // 打字机模式:光标行钉在「编辑区正中再往上一行」。中线按**编辑区**算(下边取
+    // chrome_bottom()),不含状态栏,不是屏幕正中。
+    // 内容层整体下移 pad、高度也多出这一截,滚动范围因此上下各多出 pad 的空白,
+    // 首行/末行都能落到 target——不留白的话 lv_obj_scroll_to_y 会把滚动量夹进
+    // [0, 内容高-视口高],文首/文末的居中看着就像没生效。pad 的取值是反推出来的:
+    // 末行需要的滚动量 = 可滚上限时刚好够,所以既不浪费空白也不会被夹。
+    bool tw = editor_typewriter();
+    bool caret_shown = caret_y >= 0 && !g_search_panel;
+    int view_y = (int)lv_obj_get_y(g_md_view);
+    int view_h = g_md_view_h;
+    int center = (view_y + chrome_bottom()) / 2;
+    int target = center - line_h;
+    int pad = tw ? view_y + view_h - center : 0;
+    if(pad < 0) pad = 0;
+    lv_obj_set_pos(g_md_content, 0, pad);
+    lv_obj_set_height(g_md_content, (y > 0 ? y : letter_h) + pad);
+    // 滚动范围是按子对象坐标算的,先把这一层排完版再滚动
+    lv_obj_update_layout(g_md_view);
+
+    if(caret_y >= 0) {
+        int scroll;
+        if(tw) {
+            // 正文已经整体下移了 pad,要让光标行顶落在 target,滚这一点就够了
+            scroll = view_y + pad + caret_y - target;
+        } else {
+            scroll = (int)lv_obj_get_scroll_y(g_md_view);
+            if(caret_y - scroll < 0) scroll = caret_y;
+            else if(caret_y + line_h - scroll > g_md_view_h) scroll = caret_y + line_h - g_md_view_h;
+        }
+        lv_obj_scroll_to_y(g_md_view, scroll, LV_ANIM_OFF);
+    }
+
+    int scroll_y = (int)lv_obj_get_scroll_y(g_md_view);
+    int vis_top = scroll_y - pad - line_h * 2;
+    int vis_bot = scroll_y - pad + g_md_view_h + line_h * 2;
+    int lbi = 0, rbi = 0;
+    for(size_t i = 0; i < nlines; ++i) {
+        if(line_y[i] < 0) continue;
+        bool visible = line_hs[i] > 0 && line_y[i] + line_hs[i] >= vis_top && line_y[i] <= vis_bot;
+        if(!visible && (int)i != ml.caret_line) continue;
+        const int ly = line_y[i];
+        MdRender d = md_build_line(lines[i], in_code[i] != 0, ((int)i == ml.caret_line) ? ml.caret_rel : -1);
+
+        if(d.rule) {
+            lv_obj_t *o = md_rule_in(g_md_rules, g_md_content, rbi++);
+            obj_show(o);
+            lv_obj_set_pos(o, 0, ly + letter_h / 2 - 1);
+            lv_obj_set_size(o, g_md_max_w, 2);
+            continue;
+        }
+
+        int indent_bytes = 0;
+        std::string disp;
+        std::vector<MdRun> druns;
+        build_line_geom(i, d, indent_bytes, disp, druns);
+        pieces.clear();
+        md_layout_line(disp, druns, letter_space, g_md_max_w, pieces);
 
         lv_color_t color = d.heading   ? md_heading_color_for(d.level)
                            : d.quote   ? g_theme.quote
@@ -10112,14 +10444,14 @@ static void editor_md_refresh() {
                 size_t before = g_md_sel_rects.size();
                 md_sel_from_pieces(disp, pieces, d0, d1, letter_space, line_h, g_md_sel_rects);
                 for(size_t k = before; k < g_md_sel_rects.size(); ++k) {
-                    g_md_sel_rects[k].y1 += y;
-                    g_md_sel_rects[k].y2 += y;
+                    g_md_sel_rects[k].y1 += ly;
+                    g_md_sel_rects[k].y2 += ly;
                 }
             }
         }
 
         // 反白底块与着重号小方点:按排版碎片算好,交给内容层的绘制回调
-        md_push_deco(disp, pieces, y, line_h, letter_h, letter_space,
+        md_push_deco(disp, pieces, ly, line_h, letter_h, letter_space,
                      g_md_box_rects, g_md_dot_rects, g_md_wave_rects);
 
         for(const MdPiece &q : pieces) {
@@ -10133,7 +10465,7 @@ static void editor_md_refresh() {
             for(int d2 = 0; d2 < nlab; ++d2) {
                 lv_obj_t *o = md_label_in(g_md_labels, g_md_content, lbi++, q.font, letter_space, line_space);
                 obj_show(o);
-                lv_obj_set_pos(o, q.x + d2, y + q.row * line_h);
+                lv_obj_set_pos(o, q.x + d2, ly + q.row * line_h);
                 lv_obj_set_size(o, pw, letter_h);
                 lv_label_set_text(o, seg.c_str());
                 lv_obj_set_style_text_decor(o, (lv_text_decor_t)decor, 0);
@@ -10144,40 +10476,9 @@ static void editor_md_refresh() {
                 lv_obj_set_style_text_color(o, pc, 0);
             }
         }
-
-        if((int)i == ml.caret_line) {
-            md_caret_from_pieces(disp, pieces, md_display_offset(d, ml.caret_rel) + indent_bytes, letter_space,
-                                 line_h, caret_x, caret_y);
-            caret_y += y;
-            if(editor_focus() && !g_search_panel) {
-                g_md_focus_band = {0, y, g_md_max_w - 1, y + h - 1};
-                g_md_focus_band_on = true;
-            }
-        }
-        y += h;
     }
-
     for(int k = lbi; k < (int)g_md_labels.size(); ++k) lv_obj_add_flag(g_md_labels[k], LV_OBJ_FLAG_HIDDEN);
     for(int k = rbi; k < (int)g_md_rules.size(); ++k) lv_obj_add_flag(g_md_rules[k], LV_OBJ_FLAG_HIDDEN);
-    // 打字机模式:光标行钉在「编辑区正中再往上一行」。中线按**编辑区**算(下边取
-    // chrome_bottom()),不含状态栏,不是屏幕正中。
-    // 内容层整体下移 pad、高度也多出这一截,滚动范围因此上下各多出 pad 的空白,
-    // 首行/末行都能落到 target——不留白的话 lv_obj_scroll_to_y 会把滚动量夹进
-    // [0, 内容高-视口高],文首/文末的居中看着就像没生效。pad 的取值是反推出来的:
-    // 末行需要的滚动量 = 可滚上限时刚好够,所以既不浪费空白也不会被夹。
-    bool tw = editor_typewriter();
-    // 光标画不画得出来只看这两条,和聚焦模式的亮带是两回事(亮带只在聚焦模式下有)
-    bool caret_shown = caret_y >= 0 && !g_search_panel;
-    int view_y = (int)lv_obj_get_y(g_md_view);
-    int view_h = g_md_view_h;
-    int center = (view_y + chrome_bottom()) / 2;
-    int target = center - line_h;
-    int pad = tw ? view_y + view_h - center : 0;
-    if(pad < 0) pad = 0;
-    lv_obj_set_pos(g_md_content, 0, pad);
-    lv_obj_set_height(g_md_content, (y > 0 ? y : letter_h) + pad);
-    // 滚动范围是按子对象坐标算的,先把这一层排完版再滚动
-    lv_obj_update_layout(g_md_view);
 
     if(g_md_caret) {
         if(caret_shown) {
@@ -10190,19 +10491,6 @@ static void editor_md_refresh() {
         } else {
             lv_obj_add_flag(g_md_caret, LV_OBJ_FLAG_HIDDEN);
         }
-    }
-
-    if(caret_y >= 0) {
-        int scroll;
-        if(tw) {
-            // 正文已经整体下移了 pad,要让光标行顶落在 target,滚这一点就够了
-            scroll = view_y + pad + caret_y - target;
-        } else {
-            scroll = (int)lv_obj_get_scroll_y(g_md_view);
-            if(caret_y - scroll < 0) scroll = caret_y;
-            else if(caret_y + line_h - scroll > g_md_view_h) scroll = caret_y + line_h - g_md_view_h;
-        }
-        lv_obj_scroll_to_y(g_md_view, scroll, LV_ANIM_OFF);
     }
 
     // 聚焦模式:光标行不动,上下盖两块罩把别处压暗。暗罩的「亮带」直接取上面那块亮带
@@ -10416,24 +10704,144 @@ static int md_render_block(lv_obj_t *content, std::vector<lv_obj_t *> &labels,
     return y;
 }
 
-static void md_render_readonly(const std::string &text, int content_w, int line_space,
-                               std::vector<int> *line_y_out) {
-    if(!g_ro_view || !g_ro_content || content_w <= 0) return;
+static void md_readonly_build_cache(const std::string &text, int content_w, int line_space) {
+    RoCache &c = g_ro_cache;
+    c = RoCache{};
+    c.content_w = content_w;
+    c.line_space = line_space;
+    c.first_line_indent = g_settings.first_line_indent();
+    const lv_font_t *font = g_editor_font ? g_editor_font : lv_font_default();
+    const int letter_h = lv_font_get_line_height(font);
+    const int line_h = letter_h + line_space;
+    md_split_caret(text, 0, c.doc);
+    const std::vector<std::string> &lines = c.doc.lines;
+    md_code_flags(lines, c.in_code);
+    c.geom.resize(lines.size());
+    std::vector<MdPiece> pieces;
+    int y = 0;
+    for(size_t i = 0; i < lines.size(); ++i) {
+        MdRender d = md_build_line(lines[i], c.in_code[i] != 0, -1);
+        int h = line_h;
+        if(!d.rule) {
+            std::string disp = d.text;
+            int indent_bytes = 0;
+            if(c.first_line_indent && !d.heading && !d.muted &&
+               d.prefix_bytes == 0 && c.in_code[i] == 0 && !disp.empty()) {
+                disp = "\xe3\x80\x80\xe3\x80\x80" + disp;
+                indent_bytes = 6;
+            }
+            std::vector<MdRun> druns = d.runs;
+            for(MdRun &r : druns) {
+                r.lo += indent_bytes;
+                r.hi += indent_bytes;
+            }
+            if(d.heading && !druns.empty()) druns.back().hi = (int)disp.size();
+            md_layout_line(disp, druns, 0, content_w, pieces);
+            int rows = 1;
+            for(const MdPiece &q : pieces)
+                if(q.row + 1 > rows) rows = q.row + 1;
+            h = rows * line_h + md_para_extra(lines, i, c.in_code, line_h);
+        }
+        c.geom[i] = RoGeom{y, h};
+        y += h;
+    }
+    c.total_h = y;
+    c.valid = true;
+}
+
+static void md_readonly_refresh_visible() {
+    if(!g_ro_view || !g_ro_content || !g_ro_cache.valid) return;
+    lv_obj_update_layout(g_ro_view);
+    RoCache &c = g_ro_cache;
+    const lv_font_t *font = g_editor_font ? g_editor_font : lv_font_default();
+    const int letter_h = lv_font_get_line_height(font);
+    const int line_h = letter_h + c.line_space;
+    const int view_h = (int)lv_obj_get_height(g_ro_view);
+    const int scroll_y = (int)lv_obj_get_scroll_y(g_ro_view);
+    const int vis_top = scroll_y - line_h * 2;
+    const int vis_bot = scroll_y + view_h + line_h * 2;
+
     g_md_box_rects.clear();
     g_md_dot_rects.clear();
     g_md_wave_rects.clear();
 
+    const std::vector<std::string> &lines = c.doc.lines;
+    std::vector<MdPiece> pieces;
     int lbi = 0, rbi = 0;
-    int y = md_render_block(g_ro_content, g_ro_labels, g_ro_rules, lbi, rbi, 0, text, content_w,
-                            line_space, g_theme.fg, g_settings.first_line_indent(),
-                            g_md_box_rects, g_md_dot_rects, g_md_wave_rects, line_y_out);
-
+    for(size_t i = 0; i < lines.size(); ++i) {
+        const RoGeom &g = c.geom[i];
+        if(g.y + g.h < vis_top || g.y > vis_bot) continue;
+        const int ly = g.y;
+        MdRender d = md_build_line(lines[i], c.in_code[i] != 0, -1);
+        if(d.rule) {
+            lv_obj_t *o = md_rule_in(g_ro_rules, g_ro_content, rbi++);
+            obj_show(o);
+            lv_obj_set_pos(o, 0, ly + letter_h / 2 - 1);
+            lv_obj_set_size(o, c.content_w, 2);
+            continue;
+        }
+        std::string disp = d.text;
+        int indent_bytes = 0;
+        if(c.first_line_indent && !d.heading && !d.muted &&
+           d.prefix_bytes == 0 && c.in_code[i] == 0 && !disp.empty()) {
+            disp = "\xe3\x80\x80\xe3\x80\x80" + disp;
+            indent_bytes = 6;
+        }
+        std::vector<MdRun> druns = d.runs;
+        for(MdRun &r : druns) {
+            r.lo += indent_bytes;
+            r.hi += indent_bytes;
+        }
+        if(d.heading && !druns.empty()) druns.back().hi = (int)disp.size();
+        pieces.clear();
+        md_layout_line(disp, druns, 0, c.content_w, pieces);
+        lv_color_t color = d.heading ? md_heading_color_for(d.level)
+                           : d.quote ? g_theme.quote
+                           : d.muted ? g_theme.muted
+                                     : g_theme.fg;
+        md_push_deco(disp, pieces, ly, line_h, letter_h, 0,
+                     g_md_box_rects, g_md_dot_rects, g_md_wave_rects);
+        for(const MdPiece &q : pieces) {
+            int pw = c.content_w - q.x;
+            if(pw < 1) pw = 1;
+            std::string seg = disp.substr((size_t)q.lo, (size_t)(q.hi - q.lo));
+            uint32_t decor = LV_TEXT_DECOR_NONE;
+            if(q.st.underline) decor |= LV_TEXT_DECOR_UNDERLINE;
+            if(q.st.strike) decor |= LV_TEXT_DECOR_STRIKETHROUGH;
+            int nlab = q.faux_bold ? 2 : 1;
+            for(int d2 = 0; d2 < nlab; ++d2) {
+                lv_obj_t *o = md_label_in(g_ro_labels, g_ro_content, lbi++, q.font, 0, c.line_space);
+                obj_show(o);
+                lv_obj_set_pos(o, q.x + d2, ly + q.row * line_h);
+                lv_obj_set_size(o, pw, letter_h);
+                lv_label_set_text(o, seg.c_str());
+                lv_obj_set_style_text_decor(o, (lv_text_decor_t)decor, 0);
+                lv_color_t pc = color;
+                if(q.st.invert) pc = g_theme.code_fg;
+                else if(q.st.link) pc = g_theme.link;
+                else if(q.st.marker) pc = g_theme.marker;
+                lv_obj_set_style_text_color(o, pc, 0);
+            }
+        }
+    }
     for(int k = lbi; k < (int)g_ro_labels.size(); ++k) lv_obj_add_flag(g_ro_labels[k], LV_OBJ_FLAG_HIDDEN);
     for(int k = rbi; k < (int)g_ro_rules.size(); ++k) lv_obj_add_flag(g_ro_rules[k], LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(g_ro_content);
+}
+
+static void md_render_readonly(const std::string &text, int content_w, int line_space,
+                               std::vector<int> *line_y_out) {
+    if(!g_ro_view || !g_ro_content || content_w <= 0) return;
+    md_readonly_build_cache(text, content_w, line_space);
+    if(line_y_out) {
+        line_y_out->resize(g_ro_cache.geom.size());
+        for(size_t i = 0; i < g_ro_cache.geom.size(); ++i) (*line_y_out)[i] = g_ro_cache.geom[i].y;
+    }
     int letter_h = lv_font_get_line_height(g_editor_font ? g_editor_font : lv_font_default());
-    lv_obj_set_height(g_ro_content, y > 0 ? y : letter_h);
+    lv_obj_set_height(g_ro_content, g_ro_cache.total_h > 0 ? g_ro_cache.total_h : letter_h);
     // 滚动范围是按子对象坐标算的,先把这一层排完版,调用方再滚动
     lv_obj_update_layout(g_ro_view);
+    md_readonly_refresh_visible();
 }
 
 // ---------------------------------------------------------------------------
@@ -10881,11 +11289,47 @@ static void editor_vt_create(int x, int y, int w, int h) {
     lv_obj_update_layout(g_vt_view);
 }
 
+static void editor_vt_destroy_overlay() {
+    if(g_vt_view) lv_obj_delete(g_vt_view);
+    g_vt_view = nullptr;
+    g_vt_caret = nullptr;
+    vt_guides_release();
+    g_vt_cols.clear();
+    g_vt_marks.clear();
+    g_vt_cells.clear();
+    g_vt_prompt_cols.clear();
+    std::vector<std::string>().swap(g_vt_col_txt);
+    std::vector<std::string>().swap(g_vt_cell_txt);
+    std::vector<std::string>().swap(g_vt_prompt_txt);
+    std::vector<lv_area_t>().swap(g_vt_box_rects);
+    std::vector<lv_area_t>().swap(g_vt_deco_rects);
+    g_vt_data = VerticalData{};
+    g_vt_doc = MdDoc{};
+    g_ed_sel_anchor = -1;
+}
+
 static void editor_vt_refresh() {
     if(!g_vt_view || !g_editor) return;
+    const char *ctxt = lv_textarea_get_text(g_editor);
+    if(ctxt && strlen(ctxt) > kVerticalVtMaxBytes) {
+        editor_vt_destroy_overlay();
+        if(g_settings.markdown_render()) {
+            lv_obj_update_layout(g_editor);
+            editor_md_create(lv_obj_get_x(g_editor), lv_obj_get_y(g_editor),
+                             lv_obj_get_width(g_editor), lv_obj_get_height(g_editor),
+                             lv_obj_get_content_width(g_editor));
+            lv_obj_move_to_index(g_md_view, (int)lv_obj_get_index(g_editor) + 1);
+            editor_md_refresh();
+        } else {
+            editor_sel_style_plain();
+            editor_follow_cursor();
+        }
+        set_status("竖排正文过大，已切换为横排");
+        update_ime_bar();
+        return;
+    }
     g_vt_box_rects.clear();
     g_vt_deco_rects.clear();
-    const char *ctxt = lv_textarea_get_text(g_editor);
     std::string text = ctxt ? ctxt : "";
     uint32_t caret_byte = lv_text_encoded_get_byte_id(ctxt ? ctxt : "",
                                                       lv_textarea_get_cursor_pos(g_editor));
@@ -10932,12 +11376,11 @@ static void editor_vt_refresh() {
         hidden = vertical_fold_hidden(ml.lines, &g_md_folded, md_on);
     }
 
-    VerticalData data = build_vertical_data(ml.lines, g_vt_m.rows, &hidden, md_on, &g_md_folded,
-                                            ml.caret_line, ml.caret_rel,
-                                            g_settings.first_line_indent());
+    g_vt_data = build_vertical_data(ml.lines, g_vt_m.rows, &hidden, md_on, &g_md_folded,
+                                    ml.caret_line, ml.caret_rel,
+                                    g_settings.first_line_indent());
+    VerticalData &data = g_vt_data;
     vt_apply_punct(data, editor_font());
-    g_vt_data = data;
-    g_vt_doc = ml;
 
     int cursorCol = vertical_find_col(data, ml.caret_line, ml.caret_rel);
     bool tw = editor_typewriter();
@@ -11215,6 +11658,7 @@ static void editor_vt_refresh() {
             lv_obj_add_flag(g_vt_caret, LV_OBJ_FLAG_HIDDEN);
         }
     }
+    g_vt_doc = std::move(ml);
 }
 
 // ---------------------------------------------------------------------------
@@ -11710,7 +12154,7 @@ static void ai_chat_view_build(lv_obj_t *parent, int x, int y, int w, int h) {
     lv_obj_add_event_cb(g_ai_chat.content, ai_chat_draw_deco, LV_EVENT_DRAW_MAIN, nullptr);
 }
 
-// 问句颜色从当前主题取:优先标题色;个别主题(高对比)标题色和正文同值,依次退回
+// 问句颜色从当前主题取:优先标题色;个别主题标题色和正文同值,依次退回
 // 强调色、次要色,保证问与答在每种主题下都能分开。不写死色值,换主题自动跟着变。
 static lv_color_t ai_chat_question_color() {
     if(!lv_color_eq(g_theme.heading, g_theme.fg)) return g_theme.heading;
@@ -12538,6 +12982,13 @@ static void weather_poll() {
 static void handle_editor_keys(int key);
 
 static void handle_editor(int key) {
+    if(g_editor_blocked) {
+        if(key == 27 || key == 'q' || key == 'Q') {
+            editor_exit_target_from_state();
+            editor_leave();
+        }
+        return;
+    }
     uint32_t caret_before = g_editor ? lv_textarea_get_cursor_pos(g_editor) : 0;
     int anchor_before = g_ed_sel_anchor;
     handle_editor_keys(key);
@@ -13288,6 +13739,7 @@ static void clip_paste_active(const std::string &text) {
     if(g_screen == Screen::Terminal) { terminal::insert_utf8(text); return; }
     lv_obj_t *ta = active_textarea();
     if(!ta) return;
+    if(ta == g_editor && g_editor_blocked) return;
     std::string t = lv_textarea_get_one_line(ta) ? flatten_single_line(text) : text;
     if(t.empty()) return;
     if(ta == g_editor) {
@@ -14338,7 +14790,7 @@ void app_ui_tick() {
             next_main_status_ms = tick + 5000;
         }
     }
-    if(g_screen != Screen::Editor || !g_editor) return;
+    if(g_screen != Screen::Editor || !g_editor || g_editor_blocked) return;
     if(!g_file_edit_path.empty() || g_quick_slot >= 0) {
         if(!g_settings.auto_save()) return;
         // tick 每 5ms 跑一次,而 editor_dirty 要对全文做哈希、保存还要 fsync 整个文件。

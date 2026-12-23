@@ -17,7 +17,7 @@ struct Theme {
     lv_color_t accent;
     lv_color_t heading;
     // 正文和纸张。阅读页单独一对:多数主题里正文色比界面正文更软一点(长文
-    // 全白背景全黑字看久了累),但 "contrast" 那种就是要它硬。
+    // 白字看久了累),深色主题的纸张也略亮于底色。
     lv_color_t paper;
     lv_color_t ink;
 };
