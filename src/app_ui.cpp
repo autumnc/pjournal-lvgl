@@ -83,7 +83,7 @@ enum class Screen {
 };
 
 #ifndef PJOURNAL_VERSION
-#define PJOURNAL_VERSION "1.5.3"
+#define PJOURNAL_VERSION "1.5.4"
 #endif
 #ifndef PJOURNAL_DICT_VERSION
 #define PJOURNAL_DICT_VERSION PJOURNAL_VERSION
