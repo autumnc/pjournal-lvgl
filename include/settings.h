@@ -35,6 +35,10 @@ public:
     std::string wlan_interface() const;
     bool wifi_power() const;  // 上次退出时 WiFi 电源开关的状态(默认开)
     int backlight_percent() const;
+    int idle_dim_sec() const;
+    bool idle_screenoff() const;
+    int idle_sleep_sec() const;
+    int lid_sleep_sec() const;
 
     // 内置输入法设置。键名与 ESP32 版一致(移植过来的 IME.cpp 原样调用驼峰 getter)。
     std::string imeFuzzy() const;          // "zcs" / "+nl" / "+nasal" / "all" / "off"

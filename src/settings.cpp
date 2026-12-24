@@ -109,6 +109,18 @@ int Settings::backlight_percent() const {
     return n;
 }
 
+static int timeout_seconds(const std::string &key, const std::string &def) {
+    int n = atoi(g_settings.get(key, def).c_str());
+    static const int kAllowed[] = {0, 5, 10, 30, 60, 300, 600, 1200, 1800, 3600};
+    for(int v : kAllowed)
+        if(n == v) return n;
+    return atoi(def.c_str());
+}
+int Settings::idle_dim_sec() const { return timeout_seconds("idle_dim_sec", "30"); }
+bool Settings::idle_screenoff() const { return get("idle_screenoff", "1") != "0"; }
+int Settings::idle_sleep_sec() const { return timeout_seconds("idle_sleep_sec", "0"); }
+int Settings::lid_sleep_sec() const { return timeout_seconds("lid_sleep_sec", "300"); }
+
 std::string Settings::imeFuzzy() const { return get("ime_fuzzy", "zcs"); }
 std::string Settings::imePredictMode() const { return get("ime_predict_mode", "always"); }
 bool Settings::imeSentence() const { return get("ime_sentence", "1") != "0"; }

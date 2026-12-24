@@ -57,6 +57,7 @@
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <sys/wait.h>
 #include <vector>
 
 enum class Screen {
@@ -5033,7 +5034,7 @@ enum SetGroup {
 
 static const char *setting_group_label(SetGroup g) {
     switch(g) {
-    case SG_MODE: return "模式设置";
+    case SG_MODE: return "系统设置";
     case SG_EDITOR: return "文本编辑器";
     case SG_IME: return "输入法设置";
     case SG_FILE: return "文件管理";
@@ -5186,6 +5187,11 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
         for(int n : kBacklightLevels) o.push_back({std::to_string(n), std::to_string(n) + "%"});
         return o;
     }
+    if(k == "idle_dim_sec" || k == "idle_sleep_sec" || k == "lid_sleep_sec") {
+        return {{"5", "5秒"}, {"10", "10秒"}, {"30", "30秒"}, {"60", "1分钟"},
+                {"300", "5分钟"}, {"600", "10分钟"}, {"1200", "20分钟"},
+                {"1800", "30分钟"}, {"3600", "1小时"}, {"0", "永不"}};
+    }
     if(k == "app_mode") return {{"journal", "个人日记"}, {"quick", "快捷编辑"}, {"file", "文件编辑"}};
     if(k == "home_view") return {{"week", "周视图"}, {"month", "月视图"}};
     if(k == "input_mode") {
@@ -5227,7 +5233,7 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
     if(k == "md_render" || k == "first_line_indent" || k == "version_history" ||
        k == "auto_save" || k == "recovery_draft" || k == "vertical_ref_line" ||
        k == "ime_sentence" || k == "ime_doc_context" || k == "ime_candidate_highlight" ||
-       k == "wifi_power")
+       k == "wifi_power" || k == "idle_screenoff")
         return {{"1", "开"}, {"0", "关"}};
     if(k == "font_size" || k == "ime_font_size" || k == "ui_font_size") {
         std::vector<std::pair<std::string, std::string>> o;
@@ -5271,6 +5277,10 @@ static std::string setting_option_label(const std::string &k, const std::string 
 static std::string setting_current_value(const std::string &k) {
     if(k == "theme") return g_settings.theme();
     if(k == "backlight") return std::to_string(backlight_nearest_level(backlight_display_percent()));
+    if(k == "idle_dim_sec") return std::to_string(g_settings.idle_dim_sec());
+    if(k == "idle_screenoff") return g_settings.idle_screenoff() ? "1" : "0";
+    if(k == "idle_sleep_sec") return std::to_string(g_settings.idle_sleep_sec());
+    if(k == "lid_sleep_sec") return std::to_string(g_settings.lid_sleep_sec());
     if(k == "app_mode") return g_settings.app_mode();
     if(k == "home_view") return g_settings.home_view();
     if(k == "font_size") return std::to_string(g_settings.font_size());
@@ -5310,6 +5320,8 @@ static std::string setting_current_value(const std::string &k) {
     return "";
 }
 
+static uint32_t g_idle_last_input_ms = 0;
+
 static void setting_apply(const std::string &k, const std::string &v) {
     g_settings.set(k, v);
     if(k == "font_file") g_fonts.reset_fallbacks();
@@ -5317,6 +5329,7 @@ static void setting_apply(const std::string &k, const std::string &v) {
        k == "font_size" || k == "ime_font_size" || k == "ui_font_size")
         app_ui_reload_font();
     if(k == "backlight") backlight_set_percent(atoi(v.c_str()));
+    if(k == "idle_dim_sec" || k == "idle_sleep_sec" || k == "idle_screenoff") g_idle_last_input_ms = 0;
     if(k == "wifi_power") {
         // 真正给射频断电/上电;列表里的开/关读的是驱动实际状态
         wifi_power_start(v == "1");
@@ -5715,13 +5728,20 @@ static std::vector<SetItem> settings_items() {
     ime.ensureUserDictLoaded();
     const WifiStatus &wst = settings_wifi_status();
     std::vector<SetItem> v = {
-        // 模式设置
+        // 系统设置
         {"theme", "主题", theme_def(g_settings.theme())->label, SG_MODE},
         {"app_mode", "工作模式", appModeLabel, SG_MODE},
         {"home_view", "主页视图", g_settings.home_view() == "month" ? "月视图" : "周视图", SG_MODE},
         {"ui_font_size", "界面字号", std::to_string(g_settings.ui_font_size()), SG_MODE},
         {"journal_template", "模板日记",
          setting_option_label("journal_template", setting_current_value("journal_template")), SG_MODE},
+        {"lid_sleep_sec", "合盖休眠时间",
+         setting_option_label("lid_sleep_sec", setting_current_value("lid_sleep_sec")), SG_MODE},
+        {"idle_dim_sec", "空闲自动暗屏",
+         setting_option_label("idle_dim_sec", setting_current_value("idle_dim_sec")), SG_MODE},
+        {"idle_screenoff", "空闲自动关屏", g_settings.idle_screenoff() ? "开" : "关", SG_MODE},
+        {"idle_sleep_sec", "空闲自动休眠",
+         setting_option_label("idle_sleep_sec", setting_current_value("idle_sleep_sec")), SG_MODE},
         {"reload", "重新加载", "应用输入法等更改", SG_MODE},
         // 文本编辑器
         {"editor_orientation", "文字方向", editor_vertical() ? "竖排" : "横排", SG_EDITOR},
@@ -14576,13 +14596,10 @@ static void handle_key(int key) {
 }
 
 // 屏幕是这台机器最大的耗电项:背光 50% 加上 LCD 控制器持续扫描。
-// 空闲 30s 压到 20%,120s 关背光并 FBIOBLANK;任意按键立即恢复。
-// 只接管自己调暗/关掉的情况,用户手动关的背光(backlight_is_off)不动。
-static constexpr uint32_t kIdleDimMs = 30000;
-static constexpr uint32_t kIdleOffMs = 120000;
+// 空闲时间在设置里配(默认 30s 压到 20%,120s 关背光并 FBIOBLANK,0=永不);
+// 任意按键立即恢复。只接管自己调暗/关掉的情况,用户手动关的背光不动。
 static constexpr int kIdleDimPercent = 20;
 
-static uint32_t g_idle_last_input_ms = 0;
 static int g_idle_saved_pct = 0;  // >0: 已进入空闲,唤醒时恢复到这个亮度
 static bool g_idle_screen_off = false;
 
@@ -14597,7 +14614,10 @@ static bool fb_blank_set(bool blank) {
     return ioctl(fd, FBIOBLANK, blank ? FB_BLANK_NORMAL : FB_BLANK_UNBLANK) == 0;
 }
 
+static bool g_idle_warp_tried = false;
+
 static void idle_wake() {
+    g_idle_warp_tried = false;
     if(g_idle_screen_off) {
         // FBIOBLANK 只停/恢复 LCD 输出,帧缓冲里的画面还在,不用全屏重绘。
         // 重绘会在背光亮起后分条带写回 fb,armv7 上能看到一闪。
@@ -14647,22 +14667,81 @@ static void idle_poll_external_wake() {
     if(wake) idle_note_input();
 }
 
+static bool idle_ac_online() {
+    FILE *f = fopen("/sys/class/power_supply/ac/online", "r");
+    if(!f) return true;  // 判断不了就按外电处理,不 warp
+    int v = 1;
+    if(fscanf(f, "%d", &v) != 1) v = 1;
+    fclose(f);
+    return v != 0;
+}
+
+static pid_t g_idle_warp_pid = -1;
+
+static void idle_start_warp() {
+    pid_t pid = fork();
+    if(pid < 0) return;
+    if(pid == 0) {
+        setsid();
+        int fd = open("/tmp/pjournal-idle-warp.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if(fd >= 0) {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+        }
+        execl("/root/bin/coldwarp.sh", "coldwarp.sh", (char *)nullptr);
+        unlink("/run/coldwarp.lock");
+        unlink("/run/warpnet.off");
+        _exit(127);
+    }
+    g_idle_warp_pid = pid;
+}
+
 static void idle_process() {
     idle_poll_external_wake();
+    if(g_idle_warp_pid > 0) {
+        int st = 0;
+        if(waitpid(g_idle_warp_pid, &st, WNOHANG) == g_idle_warp_pid) g_idle_warp_pid = -1;
+        else return;
+    }
     if(!backlight_available() || backlight_is_off()) return;
     const uint32_t now = lv_tick_get();
     if(g_idle_last_input_ms == 0) { g_idle_last_input_ms = now; return; }
     const uint32_t idle = now - g_idle_last_input_ms;
+    const uint32_t dim_ms = (uint32_t)g_settings.idle_dim_sec() * 1000u;
+    const uint32_t off_ms = (dim_ms > 0 ? dim_ms : 0) + 60000u;
+    const uint32_t sleep_ms = (uint32_t)g_settings.idle_sleep_sec() * 1000u;
 
-    if(g_idle_saved_pct == 0 && idle >= kIdleDimMs) {
+    if(dim_ms > 0 && g_idle_saved_pct == 0 && idle >= dim_ms) {
         int cur = backlight_current_percent();
         g_idle_saved_pct = cur > 0 ? cur : kIdleDimPercent;
         if(cur > kIdleDimPercent) backlight_set_percent(kIdleDimPercent);
     }
-    if(!g_idle_screen_off && g_idle_saved_pct > 0 && idle >= kIdleOffMs) {
+    if(g_settings.idle_screenoff() && !g_idle_screen_off && idle >= off_ms) {
+        if(g_idle_saved_pct == 0) {
+            int cur = backlight_current_percent();
+            g_idle_saved_pct = cur > 0 ? cur : kIdleDimPercent;
+        }
         if(!backlight_is_off()) backlight_toggle_power();
         fb_blank_set(true);
         g_idle_screen_off = true;
+    }
+    // 到点真正 warp:快照保存后断电,下次按电源/开盖冷恢复。
+    // 合盖归 lidwarp.sh 管;外电在位 coldwarp 会拒绝,只熄屏不 warp。
+    if(sleep_ms > 0 && !g_idle_warp_tried && idle >= sleep_ms) {
+        if(!g_idle_screen_off) {
+            if(g_idle_saved_pct == 0) {
+                int cur = backlight_current_percent();
+                g_idle_saved_pct = cur > 0 ? cur : kIdleDimPercent;
+            }
+            if(!backlight_is_off()) backlight_toggle_power();
+            fb_blank_set(true);
+            g_idle_screen_off = true;
+        }
+        if(idle_read_lid() != 0 && !idle_ac_online() && access("/root/bin/coldwarp.sh", X_OK) == 0) {
+            g_idle_warp_tried = true;
+            idle_start_warp();
+        }
     }
 }
 
