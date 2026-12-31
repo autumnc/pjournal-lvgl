@@ -3378,6 +3378,7 @@ void IME::reset() {
     _curPage = 0;
     _pageAnchor = -1;
     _prefix.clear();
+    _prefixUndo.clear();
     _remainder.clear();
     _lfMode = false;
     switch (_scheme) {
@@ -5289,6 +5290,7 @@ bool IME::commit(int idx, std::string &out, bool bySpace) {
             reset();
             return true;
         }
+        _prefixUndo.push_back({_prefix, _code});
         _prefix += out;
         _displayCodeDirty = true;
         _code = _remainder;
@@ -5689,9 +5691,10 @@ bool IME::handleKey(int key, std::string &out) {
         }
         if (isPredictPagePrevKey(key)) { pagePrev(); return true; }
         if (isPredictPageNextKey(key)) { pageNext(); return true; }
+        // 联想态下退格只退出联想(收起候选), 不删编辑区字符
         if (key == '\b' || key == 0x7F) {
             reset();
-            return false;
+            return true;
         }
         if (key == '\n') {
             reset();
@@ -5788,7 +5791,18 @@ bool IME::handleKey(int key, std::string &out) {
     }
     if (key == '\b') {
         _recentSingleCommits.clear();
-        if (_prefix.length() > 0) {
+        if (!_prefixUndo.empty()) {
+            // 取消最近一次逐字选字: 恢复选字前的已选前缀和编码(重新显示该段候选),
+            // 再按一次退格才删编码最后一个字母。
+            _prefix = _prefixUndo.back().first;
+            _code = _prefixUndo.back().second;
+            _prefixUndo.pop_back();
+            _remainder.clear();
+            _partialStart = 0;
+            _maxMatchLen = 0;
+            _displayCodeDirty = true;
+            lookup();
+        } else if (_prefix.length() > 0) {
             _code = _codeOrig;
             if (_code.length() > 0) {
                 _code.erase(_code.length() - 1);

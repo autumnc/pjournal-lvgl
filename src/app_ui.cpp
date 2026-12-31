@@ -2819,9 +2819,12 @@ static int ime_line_h() {
     return lh < 12 ? 12 : lh;
 }
 
+// 候选行高: 比编码行略高一点,给圆角高亮底色上下留余量
+static int ime_cand_row_h() { return ime_line_h() + 4; }
+
 // 框高 = 内边距 + 编码行 + 分隔线 + 候选块(cand_h 像素,横排一行、竖排满页)
 static int ime_bar_h(int cand_h = 0) {
-    if(cand_h <= 0) cand_h = ime_line_h();
+    if(cand_h <= 0) cand_h = ime_cand_row_h();
     return kImePad * 2 + ime_line_h() + kImeRuleGap * 2 + kImeRuleH + cand_h;
 }
 
@@ -2844,8 +2847,7 @@ static void create_ime_bar() {
 
     g_ime_mode = lv_label_create(g_ime_bar);
     g_ime_head = lv_label_create(g_ime_bar);
-    g_ime_cands = lv_label_create(g_ime_bar);
-    for(lv_obj_t *l : {g_ime_mode, g_ime_head, g_ime_cands}) {
+    for(lv_obj_t *l : {g_ime_mode, g_ime_head}) {
         lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_font(l, ime_font(), 0);
         lv_obj_set_style_text_letter_space(l, 0, 0);
@@ -2855,7 +2857,14 @@ static void create_ime_bar() {
     }
     lv_obj_set_style_text_color(g_ime_mode, g_theme.muted, 0);
     lv_obj_set_style_text_color(g_ime_head, g_theme.accent, 0);
-    lv_obj_set_style_text_color(g_ime_cands, g_theme.fg, 0);
+    // 候选块是透明容器,每次排版往里放候选标签: 当前候选要套圆角矩形底色,
+    // 单个 label 画不出来,得按候选拆成子对象。
+    g_ime_cands = lv_obj_create(g_ime_bar);
+    lv_obj_set_style_bg_opa(g_ime_cands, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(g_ime_cands, 0, 0);
+    lv_obj_set_style_radius(g_ime_cands, 0, 0);
+    lv_obj_set_style_pad_all(g_ime_cands, 0, 0);
+    lv_obj_remove_flag(g_ime_cands, LV_OBJ_FLAG_SCROLLABLE);
 
     g_ime_rule = lv_obj_create(g_ime_bar);
     lv_obj_set_style_radius(g_ime_rule, 0, 0);
@@ -2868,7 +2877,7 @@ static void create_ime_bar() {
 
 // 三块的摆放:编码行贴顶、分隔线接着、候选块占下面 cand_h 像素。坐标相对框的内容区
 // (内边距之内),所以从 0 起。mode_w 是模式前缀实际占的宽度,为 0 时前缀藏起来。
-static void ime_bar_place(int content_w, int cand_h, int cand_line_space, int mode_w) {
+static void ime_bar_place(int content_w, int cand_h, int mode_w) {
     int lh = ime_line_h();
     if(mode_w > 0) {
         lv_obj_clear_flag(g_ime_mode, LV_OBJ_FLAG_HIDDEN);
@@ -2883,9 +2892,48 @@ static void ime_bar_place(int content_w, int cand_h, int cand_line_space, int mo
     int ry = lh + kImeRuleGap;
     lv_obj_set_pos(g_ime_rule, 0, ry);
     lv_obj_set_size(g_ime_rule, content_w, kImeRuleH);
-    lv_obj_set_style_text_line_space(g_ime_cands, cand_line_space, 0);
     lv_obj_set_pos(g_ime_cands, 0, ry + kImeRuleH + kImeRuleGap);
     lv_obj_set_size(g_ime_cands, content_w, cand_h);
+}
+
+static constexpr int kImeCandGap = 10;    // 横排候选之间的空隙(像素)
+static constexpr int kImeHiPadX = 4;      // 当前候选高亮底色的左右内边距
+static constexpr int kImeHiRadius = 6;    // 当前候选高亮底色的圆角半径
+
+// 候选容器里放一条候选(占满 row_h 高的行);hi 时套 accent 圆角矩形底色,文字用主题底色
+static void ime_cand_item(lv_obj_t *parent, const std::string &text, int x, int y,
+                          int w, int row_h, bool hi) {
+    const int lh = ime_line_h();
+    const int ly = y + (row_h - lh) / 2;
+    lv_obj_t *l;
+    if(hi) {
+        lv_obj_t *pill = lv_obj_create(parent);
+        lv_obj_set_pos(pill, x, y);
+        lv_obj_set_size(pill, w, row_h);
+        lv_obj_set_style_radius(pill, kImeHiRadius, 0);
+        lv_obj_set_style_border_width(pill, 0, 0);
+        lv_obj_set_style_bg_color(pill, g_theme.accent, 0);
+        lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+        lv_obj_set_style_pad_all(pill, 0, 0);
+        lv_obj_remove_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
+        l = lv_label_create(pill);
+        lv_obj_set_pos(l, kImeHiPadX, (row_h - lh) / 2);
+        lv_label_set_text(l, text.c_str());
+        lv_obj_set_size(l, w - kImeHiPadX * 2, lh);
+        lv_obj_set_style_text_color(l, g_theme.bg, 0);
+    } else {
+        l = lv_label_create(parent);
+        lv_obj_set_pos(l, x, ly);
+        lv_label_set_text(l, text.c_str());
+        lv_obj_set_size(l, w, lh);
+        lv_obj_set_style_text_color(l, g_theme.fg, 0);
+    }
+    lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_font(l, ime_font(), 0);
+    lv_obj_set_style_text_letter_space(l, 0, 0);
+    lv_obj_set_style_text_line_space(l, 0, 0);
+    lv_obj_set_style_pad_all(l, 0, 0);
+    lv_obj_remove_flag(l, LV_OBJ_FLAG_SCROLLABLE);
 }
 
 static std::string editor_status_text() {
@@ -3013,19 +3061,24 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
     // 字母选字待选时序号画成 q./w./e. …(只认前 9 条,画什么就得按什么)
     bool letter_sel = g_linux_ime.letter_select_armed();
     std::string sel_keys = letter_sel ? g_linux_ime.letter_sel_keys() : std::string();
-    std::string s;
+    const int row_h = ime_cand_row_h();
+    std::vector<std::string> parts;
+    std::vector<int> widths;
+    int cand_w = 0;
     for(size_t i = 0; i < c.size(); ++i) {
         std::string part = (letter_sel && i < sel_keys.size()) ? std::string(1, sel_keys[i]) + "." + c[i]
                                                                : std::to_string((int)i + 1) + "." + c[i];
-        if((int)i == hi) part = "[" + part + "]";
-        if(!s.empty()) s += " ";
-        s += part;
+        int pw = (f ? (int)lv_text_get_width(part.c_str(), (uint32_t)part.size(), f, 0) : 0) +
+                 ((int)i == hi ? kImeHiPadX * 2 : 0);
+        parts.push_back(part);
+        widths.push_back(pw);
+        if(i > 0) cand_w += kImeCandGap;
+        cand_w += pw;
     }
 
     int mode_w = f ? (int)lv_text_get_width(mode.c_str(), (uint32_t)mode.size(), f, 0) : 0;
     int comp_w = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
     int head_w = mode_w + (mode_w > 0 && comp_w > 0 ? kImeHeadGap : 0) + comp_w;
-    int cand_w = f ? (int)lv_text_get_width(s.c_str(), (uint32_t)s.size(), f, 0) : 0;
     int box_w = (head_w > cand_w ? head_w : cand_w) + kImePad * 2 + 2;  // 2 = 左右边框
     if(box_w < 120) box_w = 120;
     if(box_w > max_w) box_w = max_w;
@@ -3036,8 +3089,13 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
 
     lv_label_set_text(g_ime_mode, mode.c_str());
     lv_label_set_text(g_ime_head, head.c_str());
-    lv_label_set_text(g_ime_cands, s.c_str());
-    ime_bar_place(box_w - kImePad * 2 - 2, ime_line_h(), 0, mode_w);
+    lv_obj_clean(g_ime_cands);
+    int cx = 0;
+    for(size_t i = 0; i < parts.size(); ++i) {
+        ime_cand_item(g_ime_cands, parts[i], cx, 0, widths[i], row_h, (int)i == hi);
+        cx += widths[i] + kImeCandGap;
+    }
+    ime_bar_place(box_w - kImePad * 2 - 2, row_h, mode_w);
     lv_obj_set_pos(g_ime_bar, x, y);
     lv_obj_set_size(g_ime_bar, box_w, ime_bar_h());
 }
@@ -3047,8 +3105,8 @@ static void ime_bar_layout_horizontal(int x, int y, int max_w) {
 // 就跳一下,反而看不清候选;框高则按实际候选数缩底边,rime 每页 5 个就只画 5 行。
 static void ime_bar_layout_vertical() {
     const lv_font_t *f = ime_font();
-    int lh = ime_line_h();
-    int row_h = lh + 2;
+    int cand_h = ime_cand_row_h();
+    int row_h = cand_h + 2;
     static constexpr int kRows = 9;
 
     lv_obj_update_layout(g_vt_view);
@@ -3070,14 +3128,15 @@ static void ime_bar_layout_vertical() {
     int mode_w = f ? (int)lv_text_get_width(mode.c_str(), (uint32_t)mode.size(), f, 0) : 0;
     int comp_w = f ? (int)lv_text_get_width(head.c_str(), (uint32_t)head.size(), f, 0) : 0;
     int wmax = mode_w + (mode_w > 0 && comp_w > 0 ? kImeHeadGap : 0) + comp_w;
-    std::string s;
+    std::vector<std::string> parts;
+    std::vector<int> widths;
     for(size_t i = 0; i < c.size(); ++i) {
         std::string part = (letter_sel && i < sel_keys.size()) ? std::string(1, sel_keys[i]) + "." + c[i]
                                                                : std::to_string((int)i + 1) + "." + c[i];
-        if((int)i == hi) part = "[" + part + "]";
-        if(!s.empty()) s += "\n";
-        s += part;
-        int pw = f ? (int)lv_text_get_width(part.c_str(), (uint32_t)part.size(), f, 0) : 0;
+        int pw = (f ? (int)lv_text_get_width(part.c_str(), (uint32_t)part.size(), f, 0) : 0) +
+                 ((int)i == hi ? kImeHiPadX * 2 : 0);
+        parts.push_back(part);
+        widths.push_back(pw);
         if(pw > wmax) wmax = pw;
     }
 
@@ -3101,8 +3160,10 @@ static void ime_bar_layout_vertical() {
 
     lv_label_set_text(g_ime_mode, mode.c_str());
     lv_label_set_text(g_ime_head, head.c_str());
-    lv_label_set_text(g_ime_cands, s.c_str());
-    ime_bar_place(box_w - kImePad * 2 - 2, rows * row_h, row_h - lh, mode_w);
+    lv_obj_clean(g_ime_cands);
+    for(size_t i = 0; i < parts.size(); ++i)
+        ime_cand_item(g_ime_cands, parts[i], 0, (int)i * row_h, widths[i], cand_h, (int)i == hi);
+    ime_bar_place(box_w - kImePad * 2 - 2, rows * row_h, mode_w);
     lv_obj_set_pos(g_ime_bar, x, y);
     lv_obj_set_size(g_ime_bar, box_w, box_h);
 }
@@ -5782,7 +5843,9 @@ static std::vector<SetItem> settings_items() {
         // 连接管理
         {"wifi_power", "WiFi开关", g_wifi.powered() ? "开" : "关", SG_CONNECT},
         {"wifi", "WiFi管理",
-         !g_wifi.powered() ? "已关闭" : (wst.connected ? ("已连接 " + wst.ssid) : "未连接"), SG_CONNECT},
+         !g_wifi.powered() ? "已关闭"
+                           : (wst.connected ? ("已连接 " + wst.ssid + " " + wst.ip) : "未连接"),
+         SG_CONNECT},
         // 账号相关
         {"deepseek_key", "Deepseek Key", g_settings.get("deepseek_key", "").empty() ? "" : "******", SG_ACCOUNT},
         {"polish_prompt", "润色提示词", g_settings.get("polish_prompt", "").empty() ? "(未设置)" : "(已设置)", SG_ACCOUNT},
@@ -10160,16 +10223,16 @@ static void focus_dim_update(bool caret_visible, lv_area_t caret, const lv_area_
     }
 }
 
-// 当前行的亮带。画在叠加层内容对象的 DRAW_MAIN 里,也就是文字**下面**,所以只染底色
-// 不糊字。单独挂一个回调(而不是塞进 editor_md_draw_deco)是因为只读阅读视图也用了
-// 那个回调,亮带只该出现在编辑器里。
+// 当前行的亮带。挂在视口的 DRAW_MAIN 上(先于子对象绘制,所以只染底色不糊字)。
+// 不能挂在内容层上:LVGL 会把对象自己的绘制裁到对象坐标范围内,首行行顶在内容层
+// 局部 y=0,居中后亮带顶超出内容层上沿,被裁掉后看着就像字贴在带顶、下面留白。
+// 挂视口的话裁剪区是整个编辑区,亮带可以画到首行上方去。
 static void md_focus_band_draw(lv_event_t *e) {
-    if(!g_md_focus_band_on) return;
+    if(!g_md_focus_band_on || !g_md_content) return;
     lv_layer_t *layer = lv_event_get_layer(e);
-    lv_obj_t *o = lv_event_get_current_target_obj(e);
-    if(!layer || !o) return;
+    if(!layer) return;
     lv_area_t org;
-    lv_obj_get_coords(o, &org);
+    lv_obj_get_coords(g_md_content, &org);
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
     dsc.radius = 0;
@@ -10208,7 +10271,7 @@ static void editor_md_create(int x, int y, int w, int h, int content_w) {
     // 1px(伪粗体副本)就会触发 AUTO 滚动条,在文字底部画出一条横贯整屏的灰线。
     lv_obj_remove_flag(g_md_content, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scrollbar_mode(g_md_content, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_add_event_cb(g_md_content, md_focus_band_draw, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_event_cb(g_md_view, md_focus_band_draw, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_add_event_cb(g_md_content, editor_md_draw_deco, LV_EVENT_DRAW_MAIN, nullptr);
 
     g_md_caret = lv_obj_create(g_md_content);
@@ -10382,7 +10445,15 @@ static void editor_md_refresh() {
         line_y[i] = y;
         line_hs[i] = h;
         if(is_caret && !rule && editor_focus() && !g_search_panel) {
-            g_md_focus_band = {0, y, g_md_max_w - 1, y + h - 1};
+            // 行距和段后留白都挂在文字下面,亮带高度又算进了它们,直接 [y, y+h) 会让
+            // 文字贴在带顶、下面空一大截;把文字块在带内竖直居中(带整体上移半个留白)。
+            // 空行没输入时段后留白有时是 0,一打字就多出半行,亮带高度会跳变,
+            // 所以按「这一行有文字时」的段距算,输入前后带高保持一致(代码块本来没段距)。
+            int band_extra = in_code[i] ? 0 : line_h / 2;
+            int text_h = rows * line_h - line_space;
+            int band_h = rows * line_h + band_extra;
+            int top = y - (band_h - text_h) / 2;
+            g_md_focus_band = {0, top, g_md_max_w - 1, top + band_h - 1};
             g_md_focus_band_on = true;
         }
         y += h;
@@ -10402,6 +10473,9 @@ static void editor_md_refresh() {
     int center = (view_y + chrome_bottom()) / 2;
     int target = center - line_h;
     int pad = tw ? view_y + view_h - center : 0;
+    // 普通聚焦模式首行行顶在内容层 y=0,亮带居中后顶部会超出半行多,被视口裁掉就
+    // 显得字贴在带顶、下面留白。内容层下移一点,给亮带顶留出空间。
+    if(!tw && editor_focus() && !g_search_panel) pad = (line_h / 2 + line_space) / 2 + 1;
     if(pad < 0) pad = 0;
     lv_obj_set_pos(g_md_content, 0, pad);
     lv_obj_set_height(g_md_content, (y > 0 ? y : letter_h) + pad);
@@ -10411,12 +10485,22 @@ static void editor_md_refresh() {
     if(caret_y >= 0) {
         int scroll;
         if(tw) {
-            // 正文已经整体下移了 pad,要让光标行顶落在 target,滚这一点就够了
-            scroll = view_y + pad + caret_y - target;
+            if(editor_focus() && line_y[ml.caret_line] >= 0 && line_hs[ml.caret_line] > 0) {
+                // 打字机聚焦: 让光标行的文字块(连同亮带)中心落在编辑区正中。
+                // 行距和段后留白都挂在文字下面,按光标行顶钉到 target 会让文字整体偏高。
+                size_t li = ml.caret_line;
+                int extra = md_para_extra(lines, li, in_code, line_h);
+                int text_h = line_hs[li] - extra - line_space;
+                scroll = view_y + pad + line_y[li] + text_h / 2 - center;
+            } else {
+                // 正文已经整体下移了 pad,要让光标行顶落在 target,滚这一点就够了
+                scroll = view_y + pad + caret_y - target;
+            }
         } else {
             scroll = (int)lv_obj_get_scroll_y(g_md_view);
-            if(caret_y - scroll < 0) scroll = caret_y;
-            else if(caret_y + line_h - scroll > g_md_view_h) scroll = caret_y + line_h - g_md_view_h;
+            if(caret_y + pad - scroll < 0) scroll = caret_y + pad;
+            else if(caret_y + line_h + pad - scroll > g_md_view_h)
+                scroll = caret_y + line_h + pad - g_md_view_h;
         }
         lv_obj_scroll_to_y(g_md_view, scroll, LV_ANIM_OFF);
     }

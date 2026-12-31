@@ -215,6 +215,9 @@ private:
     int _partialStart = 0;
     int _maxMatchLen = 0;
     std::string _prefix;
+    // 逐字选字的撤销栈: 每次把单字并入 _prefix 前记录 {_prefix, _code},
+    // 退格时逐次回退一次选字而不是删编码字母。
+    std::vector<std::pair<std::string, std::string>> _prefixUndo;
     std::string _remainder;
     std::string _codeOrig;
 
