@@ -5263,6 +5263,37 @@ static std::string usb_mode_current() {
     return "mtp";
 }
 
+static const char *const kBtBondPath = "/root/.pjournal-lvgl/settings/bt_bond";
+
+// 按 type 找蓝牙 rfkill,不假定编号
+static std::string bt_rfkill_state_path() {
+    for(int i = 0; i < 8; ++i) {
+        std::string dir = "/sys/class/rfkill/rfkill" + std::to_string(i);
+        std::string t = read_whole_file(dir + "/type");
+        while(!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ')) t.pop_back();
+        if(t == "bluetooth") return dir + "/state";
+    }
+    return "/sys/class/rfkill/rfkill0/state";
+}
+
+static bool bt_control_available() {
+    std::string rfkill = bt_rfkill_state_path();
+    return access(rfkill.c_str(), R_OK | W_OK) == 0 &&
+           access("/usr/local/bin/bt-on", X_OK) == 0 &&
+           access("/usr/local/bin/bt-off", X_OK) == 0 &&
+           access("/usr/local/bin/bt-reset", X_OK) == 0 &&
+           access("/usr/local/bin/ble-kbd", X_OK) == 0;
+}
+
+// 直接读 rfkill 状态:脚本和开机服务都会改它,设置文件里那份可能已过时
+static std::string bt_power_current() {
+    std::string v = read_whole_file(bt_rfkill_state_path());
+    while(!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
+    return v == "1" ? "1" : "0";
+}
+
+static bool bt_bond_exists() { return access(kBtBondPath, F_OK) == 0; }
+
 // 长按半角/全角 1.5 秒:本地模式进入 USB 键盘模式,已在 USB 键盘模式则退出。
 // 设置文件先写,脚本本身也会写一份(供开机 usb_host 服务读取)。
 static void usb_kbd_toggle_from_key() {
@@ -5298,6 +5329,7 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
         if(usb_kbd_control_available()) v.push_back({"kbd", "USB键盘"});
         return v;
     }
+    if(k == "bt_mode") return {{"ble", "BLE键盘"}};
     if(k == "home_view") return {{"week", "周视图"}, {"month", "月视图"}};
     if(k == "input_mode") {
         std::vector<std::pair<std::string, std::string>> v = {{"builtin", "内置"}};
@@ -5338,7 +5370,7 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
     if(k == "md_render" || k == "first_line_indent" || k == "version_history" ||
        k == "auto_save" || k == "recovery_draft" || k == "vertical_ref_line" ||
        k == "ime_sentence" || k == "ime_doc_context" || k == "ime_candidate_highlight" ||
-       k == "wifi_power" || k == "idle_screenoff")
+       k == "wifi_power" || k == "bt_power" || k == "idle_screenoff")
         return {{"1", "开"}, {"0", "关"}};
     if(k == "font_size" || k == "ime_font_size" || k == "ui_font_size") {
         std::vector<std::pair<std::string, std::string>> o;
@@ -5423,6 +5455,11 @@ static std::string setting_current_value(const std::string &k) {
     if(k == "vertical_ref_line") return g_settings.vertical_reference_line() ? "1" : "0";
     if(k == "wifi_power") return g_wifi.powered() ? "1" : "0";
     if(k == "usb_mode") return usb_mode_current();
+    if(k == "bt_power") return bt_power_current();
+    if(k == "bt_mode") {
+        std::string m = g_settings.get("bt_mode", "ble");
+        return m == "ble" ? m : "ble";
+    }
     return "";
 }
 
@@ -5448,12 +5485,16 @@ static void setting_apply(const std::string &k, const std::string &v) {
         else script = usb_mode_current() == "kbd" ? "/usr/local/bin/usb-kbd-off" : "/usr/local/bin/mtp-off";
         process::run_capture({script}, 5000);
     }
+    if(k == "bt_power") {
+        process::run_capture({v == "1" ? "/usr/local/bin/bt-on" : "/usr/local/bin/bt-off"}, 5000);
+    }
     // 输入法设置改了要立即生效,不能让用户重启(模糊音缓存/整句等快照都在 IME 里)
     g_linux_ime.reload_settings();
     app_ui_reload_theme();
 }
 
 static bool g_setting_pick_active = false;
+static bool g_setting_confirm_reset = false;
 static int g_setting_pick_sel = 0;
 static std::string g_setting_pick_key, g_setting_pick_label, g_setting_pick_orig;
 static std::vector<std::pair<std::string, std::string>> g_setting_pick_opts;
@@ -5901,6 +5942,10 @@ static std::vector<SetItem> settings_items() {
          SG_CONNECT},
         {"usb_mode", "USB模式", setting_option_label("usb_mode", setting_current_value("usb_mode")),
          SG_CONNECT},
+        {"bt_power", "蓝牙开关", bt_power_current() == "1" ? "开" : "关", SG_CONNECT},
+        {"bt_mode", "蓝牙模式", setting_option_label("bt_mode", setting_current_value("bt_mode")),
+         SG_CONNECT},
+        {"bt_pair_reset", "配对重置", bt_bond_exists() ? "已配对" : "未配对", SG_CONNECT},
         // 账号相关
         {"deepseek_key", "Deepseek Key", g_settings.get("deepseek_key", "").empty() ? "" : "******", SG_ACCOUNT},
         {"polish_prompt", "润色提示词", g_settings.get("polish_prompt", "").empty() ? "(未设置)" : "(已设置)", SG_ACCOUNT},
@@ -5933,6 +5978,13 @@ static std::vector<SetItem> settings_items() {
     if(!usb_mode_control_available())
         for(auto it = v.begin(); it != v.end(); ++it)
             if(it->key == "usb_mode") { v.erase(it); break; }
+    if(!bt_control_available()) {
+        v.erase(std::remove_if(v.begin(), v.end(), [](const SetItem &it) {
+                    return it.key == "bt_power" || it.key == "bt_mode" ||
+                           it.key == "bt_pair_reset";
+                }),
+                v.end());
+    }
     // 机器上没有背光设备就没有这一项(x86 上跑时整项消失,不留一个按了没反应的死项)
     if(backlight_available())
         v.insert(v.begin() + 1, {"backlight", "背光亮度", std::to_string(backlight_display_percent()) + "%", SG_MODE});
@@ -5974,6 +6026,7 @@ static void render_settings() {
     draw_status_bar("设置  " + std::to_string(g_settings_sel + 1) + "/" + std::to_string((int)rows.size()) +
                     "   Enter 展开/选择");
     if(g_setting_pick_active) render_setting_pick();
+    if(g_setting_confirm_reset) draw_confirm_overlay("清除配对信息？", "Enter清除");
 }
 
 static void render_setting_pick() {
@@ -7055,7 +7108,10 @@ static void goto_screen(Screen s) {
         g_editor_blocked_size = 0;
     }
     g_screen = s;
-    if(s != Screen::Settings) g_setting_pick_active = false;
+    if(s != Screen::Settings) {
+        g_setting_pick_active = false;
+        g_setting_confirm_reset = false;
+    }
     if(s == Screen::Browser) {
         g_browser_confirm_delete = false;
         g_browser.calOpen = false;
@@ -7792,6 +7848,20 @@ static void settings_leave() {
 static void handle_settings(int key) {
     auto items = settings_items();
     auto rows = setting_rows(items);
+    if(g_setting_confirm_reset) {
+        if(key == '\n' || key == '\r') {
+            g_setting_confirm_reset = false;
+            process::run_capture({"/usr/local/bin/bt-reset"}, 10000);
+            render();
+            set_status("已清除配对信息,手机需忽略该设备后重新配对");
+            return;
+        }
+        if(key == 27 || key == 'q') {
+            g_setting_confirm_reset = false;
+            render();
+        }
+        return;
+    }
     if(g_setting_pick_active) {
         int total = (int)g_setting_pick_opts.size();
         if(key == 27 || key == 'q') {
@@ -7881,6 +7951,11 @@ static void handle_settings(int key) {
         if(k == "personal_hob") { open_setting_text("personal_hob", "个人爱好"); return; }
         if(k == "file_mgr_token") { open_setting_text("file_mgr_token", "文件管理密码"); return; }
         if(k == "max_text_kb") { open_setting_text("max_text_kb", "大文件上限(KB)"); return; }
+        if(k == "bt_pair_reset") {
+            g_setting_confirm_reset = true;
+            render();
+            return;
+        }
         open_setting_pick(it);
         return;
     }
