@@ -40,6 +40,7 @@ enum AppKey {
     KEY_ALT_Z = 0xB8,      // Alt/GUI+Z:折叠/展开当前标题
     KEY_ALT_C = 0xB9,      // Alt/GUI+C:ai对话
     KEY_ALT_D = 0xC0,      // Alt/GUI+D:浮窗查词典
+    KEY_USB_KBD_TOGGLE = 0xC1, // 长按半角/全角:切换 USB 键盘模式
     KEY_HEADING_BASE = 0xBA,  // Ctrl+1..6:当前行设为 1..6 级标题
     KEY_INLINE_CODE = 0xB6,   // Ctrl+@:选中文字代码化
     KEY_STRIKE = 0xB7,        // Ctrl+^:选中文字加删除线

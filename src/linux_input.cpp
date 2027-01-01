@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <linux/kd.h>
@@ -26,6 +27,23 @@ extern "C" void app_ui_request_quit();
 extern "C" bool app_ui_is_main_screen();
 
 static void dispatch_key(int key);
+
+static uint64_t monotonic_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
+}
+
+static bool usb_kbd_toggle_available() {
+    static int cached = -1;
+    if(cached < 0) {
+        cached = (access("/usr/local/bin/usb-kbd-on", X_OK) == 0 &&
+                  access("/usr/local/bin/usb-kbd-off", X_OK) == 0)
+                     ? 1
+                     : 0;
+    }
+    return cached == 1;
+}
 
 static constexpr int APP_KEY_UP = 0x80;
 static constexpr int APP_KEY_DOWN = 0x81;
@@ -63,6 +81,7 @@ static constexpr int APP_KEY_ALT_I = 0xAF;      // Alt/GUI+I:打开灵感面板
 static constexpr int APP_KEY_ALT_Z = 0xB8;      // Alt/GUI+Z:折叠/展开标题
 static constexpr int APP_KEY_ALT_C = 0xB9;      // Alt/GUI+C:ai对话
 static constexpr int APP_KEY_ALT_D = 0xC0;      // Alt/GUI+D:浮窗查词典
+static constexpr int APP_KEY_USB_KBD_TOGGLE = 0xC1;  // 长按半角/全角:切换 USB 键盘模式
 static constexpr int APP_KEY_HEADING_BASE = 0xBA;  // Ctrl+1..6:当前行设为 1..6 级标题
 static constexpr int APP_KEY_INLINE_CODE = 0xB6;   // Ctrl+@:选中文字代码化
 static constexpr int APP_KEY_STRIKE = 0xB7;        // Ctrl+^:选中文字加删除线
@@ -437,6 +456,9 @@ static void console_input_thread() {
            (g_alt_held.load() || g_gui_held.load()))
             continue;
         int key = parse_csi_key(seq);
+        // 有 USB 键盘切换脚本时,F11(半角/全角)交给 console_modifier_thread 按原始
+        // 键位区分短按/长按,这里的 tty 字节(含按住时的重复)丢掉。
+        if(key == APP_KEY_F11 && usb_kbd_toggle_available()) continue;
         dispatch_key(key ? key : 27);
     }
 }
@@ -559,6 +581,9 @@ static void console_modifier_thread(std::string device) {
     // 有的话就是 Ctrl+Shift+F/Z// 那类组合,不能再当成轻点。
     bool combo_used = false;
     TapState ctrl_tap, alt_tap, gui_tap;
+    bool half_down = false;
+    bool half_fired = false;
+    uint64_t half_down_ms = 0;
     input_event ev {};
     while(read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
         if(ev.type != EV_KEY) continue;
@@ -629,6 +654,38 @@ static void console_modifier_thread(std::string device) {
                 handle_tap_modifier(gui_tap, ev.code, false);
             }
             g_gui_held = down;
+            continue;
+        }
+        if((ev.code == KEY_GRAVE || ev.code == KEY_F11) && usb_kbd_toggle_available()) {
+            uint64_t now = monotonic_ms();
+            if(ev.value == 1) {
+                half_down = true;
+                half_fired = false;
+                half_down_ms = now;
+                if(g_ctrl_held.load()) g_ctrl_last_key = ev.code;
+                if(left_down) used = true;
+                if(ctrl_tap.code) ctrl_tap.used = true;
+                if(alt_tap.code) alt_tap.used = true;
+                if(gui_tap.code) gui_tap.used = true;
+                if(g_ctrl_held.load() && g_shift_held.load()) combo_used = true;
+            } else if(ev.value == 2) {
+                if(half_down && !half_fired && now - half_down_ms >= 1500) {
+                    half_fired = true;
+                    dispatch_key(APP_KEY_USB_KBD_TOGGLE);
+                }
+            } else if(ev.value == 0) {
+                if(half_down) {
+                    bool fired = half_fired;
+                    half_down = false;
+                    half_fired = false;
+                    if(!fired) {
+                        if(now - half_down_ms >= 1500)
+                            dispatch_key(APP_KEY_USB_KBD_TOGGLE);
+                        else
+                            dispatch_key(APP_KEY_F11);
+                    }
+                }
+            }
             continue;
         }
         if(!down) continue;

@@ -584,6 +584,7 @@ static size_t g_last_recovery_hash = 0;
 static uint32_t g_next_recovery_ms = 0;
 static bool g_recovery_checked = false;
 static lv_obj_t *g_editor = nullptr;
+static lv_obj_t *g_prompt_label = nullptr;  // 横排编辑区顶部的提示文字
 static lv_obj_t *g_file_panel = nullptr;
 static lv_obj_t *g_setting_text = nullptr;
 static lv_obj_t *g_wifi_password = nullptr;
@@ -1243,6 +1244,7 @@ static void goto_screen(Screen s);
 static void save_editor_text();
 static void draw_confirm_overlay(const std::string &title, const std::string &action);
 static void editor_follow_cursor();
+static void editor_prompt_refresh();
 static void editor_md_refresh();
 static void editor_md_create(int x, int y, int w, int h, int content_w);
 static void editor_record_undo();
@@ -2659,6 +2661,7 @@ static void clear_root() {
     g_status = nullptr;
     g_status_right = nullptr;
     g_editor = nullptr;
+    g_prompt_label = nullptr;
     g_file_panel = nullptr;
     g_setting_text = nullptr;
     g_gtd.input = nullptr;
@@ -3611,10 +3614,10 @@ static void render_editor() {
     int editor_h = chrome_bottom() - editor_y;
     // 竖排的提示词排在正文右侧的竖列里(见 editor_vt_refresh),不占顶部横条
     if(!editor_vertical() && g_quick_slot < 0 && g_file_edit_path.empty() && g_edit_file.empty() && !g_prompt.empty()) {
-        lv_obj_t *prompt = label(g_root, "提示: " + g_prompt, 8, 8, 1008);
-        lv_obj_set_style_text_color(prompt, g_theme.muted, 0);
-        lv_obj_update_layout(prompt);
-        editor_y = lv_obj_get_y(prompt) + lv_obj_get_height(prompt) + ui_px(6);
+        g_prompt_label = label(g_root, "提示: " + g_prompt, 8, 8, 1008);
+        lv_obj_set_style_text_color(g_prompt_label, g_theme.muted, 0);
+        lv_obj_update_layout(g_prompt_label);
+        editor_y = lv_obj_get_y(g_prompt_label) + lv_obj_get_height(g_prompt_label) + ui_px(6);
         editor_h = chrome_bottom() - editor_y;
     }
     g_editor = lv_textarea_create(g_root);
@@ -5236,6 +5239,42 @@ static void backlight_osd_step(int dir) {
     draw_backlight_osd();
 }
 
+static const char *const kUsbModePath = "/sys/bus/platform/drivers/usb20_otg/force_usb_mode";
+
+static bool usb_kbd_control_available() {
+    return access("/usr/local/bin/usb-kbd", X_OK) == 0 &&
+           access("/usr/local/bin/usb-kbd-on", X_OK) == 0 &&
+           access("/usr/local/bin/usb-kbd-off", X_OK) == 0;
+}
+
+static bool usb_mode_control_available() {
+    return access(kUsbModePath, W_OK) == 0 &&
+           access("/usr/local/bin/mtp-on", X_OK) == 0 &&
+           access("/usr/local/bin/mtp-off", X_OK) == 0;
+}
+
+// 直接读 OTG 驱动当前模式,别信设置文件:手动跑过脚本或开机服务都会改它
+static std::string usb_mode_current() {
+    std::string v = read_whole_file(kUsbModePath);
+    while(!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
+    if(v != "2") return "host";
+    std::string fns = read_whole_file("/sys/class/android_usb/android0/functions");
+    if(fns.find("ffs") != std::string::npos) return "kbd";
+    return "mtp";
+}
+
+// 长按半角/全角 1.5 秒:本地模式进入 USB 键盘模式,已在 USB 键盘模式则退出。
+// 设置文件先写,脚本本身也会写一份(供开机 usb_host 服务读取)。
+static void usb_kbd_toggle_from_key() {
+    if(!usb_kbd_control_available()) return;
+    bool exit_kbd = usb_mode_current() == "kbd";
+    g_settings.set("usb_mode", exit_kbd ? "host" : "kbd");
+    process::run_capture({exit_kbd ? "/usr/local/bin/usb-kbd-off"
+                                   : "/usr/local/bin/usb-kbd-on"},
+                         5000);
+    if(g_screen == Screen::Settings) render();
+}
+
 // 枚举型设置的候选值 (存值, 显示名)。空表示非选项字段(文本编辑或跳转)。
 static std::vector<std::pair<std::string, std::string>> setting_options(const std::string &k) {
     if(k == "theme") {
@@ -5254,6 +5293,11 @@ static std::vector<std::pair<std::string, std::string>> setting_options(const st
                 {"1800", "30分钟"}, {"3600", "1小时"}, {"0", "永不"}};
     }
     if(k == "app_mode") return {{"journal", "个人日记"}, {"quick", "快捷编辑"}, {"file", "文件编辑"}};
+    if(k == "usb_mode") {
+        std::vector<std::pair<std::string, std::string>> v = {{"host", "主机"}, {"mtp", "MTP设备"}};
+        if(usb_kbd_control_available()) v.push_back({"kbd", "USB键盘"});
+        return v;
+    }
     if(k == "home_view") return {{"week", "周视图"}, {"month", "月视图"}};
     if(k == "input_mode") {
         std::vector<std::pair<std::string, std::string>> v = {{"builtin", "内置"}};
@@ -5378,6 +5422,7 @@ static std::string setting_current_value(const std::string &k) {
     if(k == "recovery_draft") return g_settings.recovery_draft() ? "1" : "0";
     if(k == "vertical_ref_line") return g_settings.vertical_reference_line() ? "1" : "0";
     if(k == "wifi_power") return g_wifi.powered() ? "1" : "0";
+    if(k == "usb_mode") return usb_mode_current();
     return "";
 }
 
@@ -5394,6 +5439,14 @@ static void setting_apply(const std::string &k, const std::string &v) {
     if(k == "wifi_power") {
         // 真正给射频断电/上电;列表里的开/关读的是驱动实际状态
         wifi_power_start(v == "1");
+    }
+    if(k == "usb_mode") {
+        // 脚本会切 OTG 角色并拉起/停掉对应守护进程,列表显示随后现读 sysfs
+        std::string script;
+        if(v == "mtp") script = "/usr/local/bin/mtp-on";
+        else if(v == "kbd") script = "/usr/local/bin/usb-kbd-on";
+        else script = usb_mode_current() == "kbd" ? "/usr/local/bin/usb-kbd-off" : "/usr/local/bin/mtp-off";
+        process::run_capture({script}, 5000);
     }
     // 输入法设置改了要立即生效,不能让用户重启(模糊音缓存/整句等快照都在 IME 里)
     g_linux_ime.reload_settings();
@@ -5846,6 +5899,8 @@ static std::vector<SetItem> settings_items() {
          !g_wifi.powered() ? "已关闭"
                            : (wst.connected ? ("已连接 " + wst.ssid + " " + wst.ip) : "未连接"),
          SG_CONNECT},
+        {"usb_mode", "USB模式", setting_option_label("usb_mode", setting_current_value("usb_mode")),
+         SG_CONNECT},
         // 账号相关
         {"deepseek_key", "Deepseek Key", g_settings.get("deepseek_key", "").empty() ? "" : "******", SG_ACCOUNT},
         {"polish_prompt", "润色提示词", g_settings.get("polish_prompt", "").empty() ? "(未设置)" : "(已设置)", SG_ACCOUNT},
@@ -5874,6 +5929,10 @@ static std::vector<SetItem> settings_items() {
     if(!g_wifi.power_control_available())
         for(auto it = v.begin(); it != v.end(); ++it)
             if(it->key == "wifi_power") { v.erase(it); break; }
+    // 没有 OTG 模式节点或 MTP 脚本的机器(开发机)不显示 USB 模式
+    if(!usb_mode_control_available())
+        for(auto it = v.begin(); it != v.end(); ++it)
+            if(it->key == "usb_mode") { v.erase(it); break; }
     // 机器上没有背光设备就没有这一项(x86 上跑时整项消失,不留一个按了没反应的死项)
     if(backlight_available())
         v.insert(v.begin() + 1, {"backlight", "背光亮度", std::to_string(backlight_display_percent()) + "%", SG_MODE});
@@ -6297,7 +6356,7 @@ static const HelpLine k_help_keymap[] = {
     {kHelpKey, "無変換", "Home：光标到行首，列表跳到第一项，输入法组字时上一页候选"},
     {kHelpKey, "変換", "End：光标到行尾，列表跳到最后一项，输入法组字时下一页候选"},
     {kHelpKey, "ひらがな", "PageDown：向下翻一页（ひらがな／カタカナ键，位于 変換 右侧）"},
-    {kHelpKey, "半角/全角", "F11：终端中作为 tmux 的 prefix 键；其它界面打开 WiFi 电源开关"},
+    {kHelpKey, "半角/全角", "F11：终端中作为 tmux 的 prefix 键；其它界面打开 WiFi 电源开关；长按 1.5 秒切换 USB 键盘模式"},
     {kHelpSection, nullptr, "PageUp"},
     {kHelpKey, "Ctrl+PageDown", "PageUp：向上翻一页"},
     {kHelpNote, nullptr,
@@ -6659,7 +6718,7 @@ static const HelpLine k_help_shortcuts[] = {
     {kHelpKey, "Alt+I", "灵感面板"},
     {kHelpKey, "Alt+V", "剪贴板历史"},
     {kHelpKey, "F1-F10", "快捷编辑模式下切换文件"},
-    {kHelpKey, "F11", "终端外打开 WiFi 电源快捷开关"},
+    {kHelpKey, "F11", "终端外打开 WiFi 电源快捷开关；长按 1.5 秒切换 USB 键盘模式"},
     {kHelpKey, "Esc / q", "返回上一级"},
     {kHelpSection, nullptr, "编辑器"},
     {kHelpKey, "Ctrl+S", "保存"},
@@ -9455,6 +9514,7 @@ static void prompt_poll() {
     std::string prompt = ok ? value : random_builtin_prompt();
     g_prompt = prompt;
     g_edit_file.clear();
+    editor_prompt_refresh();
     set_status(editor_status_text());
 }
 
@@ -10968,6 +11028,43 @@ static const lv_font_t *editor_font() {
 static std::string editor_prompt_text() {
     if(g_quick_slot >= 0 || !g_edit_file.empty() || g_prompt.empty()) return "";
     return "提示:" + g_prompt;
+}
+
+// Ctrl+P 生成完提示后就地刷新题目显示,不重建 textarea(未保存正文、光标、撤销栈都保留)。
+static void editor_prompt_refresh() {
+    if(!g_editor) return;
+    if(editor_vertical()) {
+        if(g_vt_view) editor_vt_refresh();
+        return;
+    }
+    int editor_y = ui_px(8);
+    bool show = g_quick_slot < 0 && g_file_edit_path.empty() && g_edit_file.empty() && !g_prompt.empty();
+    if(show) {
+        std::string text = "提示: " + g_prompt;
+        if(g_prompt_label) {
+            lv_label_set_text(g_prompt_label, text.c_str());
+        } else {
+            g_prompt_label = label(g_root, text, 8, 8, 1008);
+            lv_obj_set_style_text_color(g_prompt_label, g_theme.muted, 0);
+        }
+        lv_obj_update_layout(g_prompt_label);
+        editor_y = lv_obj_get_y(g_prompt_label) + lv_obj_get_height(g_prompt_label) + ui_px(6);
+    } else if(g_prompt_label) {
+        lv_obj_delete(g_prompt_label);
+        g_prompt_label = nullptr;
+    }
+    int editor_h = chrome_bottom() - editor_y;
+    lv_obj_set_pos(g_editor, 8, editor_y);
+    lv_obj_set_size(g_editor, 1008, editor_h);
+    lv_obj_update_layout(g_editor);
+    if(g_md_view) {
+        lv_obj_set_pos(g_md_view, 8, editor_y);
+        lv_obj_set_size(g_md_view, 1008, editor_h);
+        g_md_view_h = editor_h;
+        editor_md_refresh();
+    } else {
+        editor_follow_cursor();
+    }
 }
 
 // lv_obj_remove_flag(HIDDEN) 不管当前是不是隐藏都会整块失效,每帧对可见标签调一次
@@ -14545,6 +14642,10 @@ static void editor_toc_handle(int key) {
 }
 
 static void handle_key(int key) {
+    if(key == KEY_USB_KBD_TOGGLE) {
+        usb_kbd_toggle_from_key();
+        return;
+    }
     // 退出确认框是模态的:吃掉所有按键。Ctrl+Q 在三种工作模式下都灵,也放在最前面,
     // 免得被下面的输入法/文件槽位快捷键抢走。
     if(g_quit_asking) { quit_confirm_key(key); return; }
