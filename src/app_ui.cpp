@@ -2621,17 +2621,18 @@ void app_ui_reload_font() {
     std::string bold_path = g_settings.font_bold_file();
     std::string italic_path = g_settings.font_italic_file();
     g_editor_bold_font = bold_path.empty() ? nullptr : g_fonts.load_styled(bold_path, esize, FontStyle::Bold);
-    g_editor_italic_font = italic_path.empty() ? nullptr : g_fonts.load_styled(italic_path, esize, FontStyle::Italic);
-    g_editor_faux_italic = g_fonts.load_styled(editor_path, esize, FontStyle::Italic);
+    // 指定了斜体字体就原样用该字面,不再叠加斜切;只有没指定时才合成伪斜体。
+    g_editor_italic_font = italic_path.empty() ? nullptr : g_fonts.load_styled(italic_path, esize, FontStyle::Normal);
+    g_editor_faux_italic = g_editor_italic_font ? nullptr : g_fonts.load_styled(editor_path, esize, FontStyle::Italic);
     // 粗体/斜体多半是拉丁字体,不含中日韩,缺字得往下回退,否则混排里的中文变成豆腐块。
-    // 斜体回退到伪斜体(正文路径 + 斜切)而不是正文字体,这样中文照样是斜的;
-    // 伪粗体没有对应的字体对象(靠描两遍实现),粗体只能退回正文字体,中文不加粗。
+    // 有真斜体字体时缺字退回正文字体(不再用伪斜体);伪粗体没有对应的字体对象
+    // (靠描两遍实现),粗体只能退回正文字体,中文不加粗。
     // 两者的下一跳都是 FontManager 挂的符号回退,整条链不断。
     if(g_editor_font) {
         if(g_editor_bold_font && g_editor_bold_font != g_editor_font)
             g_editor_bold_font->fallback = g_editor_font;
-        if(g_editor_italic_font && g_editor_italic_font != g_editor_faux_italic && g_editor_faux_italic)
-            g_editor_italic_font->fallback = g_editor_faux_italic;
+        if(g_editor_italic_font && g_editor_italic_font != g_editor_font)
+            g_editor_italic_font->fallback = g_editor_font;
     }
 
     lv_font_t *font = g_ui_font ? g_ui_font : g_editor_font;
